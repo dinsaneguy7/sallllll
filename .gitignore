@@ -1,0 +1,157 @@
+# ==============================================================================
+# KioskKhata — Strict .gitignore (Flutter App + Flutter Web + Offline DB)
+# Keeps: source code, pubspec.yaml, pubspec.lock (reproducible CI), AGENTS.md,
+#        docs/, .github/workflows/, KioskKhata.html
+# ==============================================================================
+
+# --- Secrets, Keys & Environment Variables (NEVER COMMIT) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.crt
+*.cer
+*.jks
+*.keystore
+key.properties
+android/key.properties
+**/google-services.json
+**/GoogleService-Info.plist
+*credentials*.json
+*service-account*.json
+*.secret
+*.secrets
+
+# --- Local Databases, Backups & Shop Data (Offline Privacy) ---
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.realm
+*.hive
+*.bak
+*.backup
+*.dump
+*.sql.gz
+
+# --- Dart & Flutter Generated / Build Artifacts ---
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+doc/api/
+*.dill
+*.stamp
+*.symbols
+*.map.json
+*.freezed.dart
+*.g.dart
+*.mocks.dart
+
+# Note: pubspec.lock is intentionally NOT ignored for reproducible GitHub Actions CI builds.
+
+# --- Android / Gradle ---
+android/.gradle/
+android/captures/
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/app/build/
+android/build/
+android/**/generated/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+.cxx/
+
+# --- iOS / macOS (if ever built via CI) ---
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/Generated.xcconfig
+ios/Flutter/app.flx
+ios/Flutter/app.zip
+ios/Flutter/flutter_assets/
+ios/Flutter/flutter_export_environment.sh
+ios/ServiceDefinitions.json
+ios/Runner/GeneratedPluginRegistrant.*
+macos/Pods/
+macos/Flutter/GeneratedPluginRegistrant.swift
+macos/Flutter/ephemeral/
+*.xcodeproj/project.xcworkspace/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# --- Flutter Web / Node / Tooling ---
+web/flutter_service_worker.js
+.firebase/
+firebase-debug.log
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Linux / Windows Desktop ---
+linux/flutter/ephemeral/
+windows/flutter/ephemeral/
+
+# --- IDEs & Editors ---
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+*.ipr
+*.iws
+*.sublime-workspace
+*.sublime-project
+*.swp
+*.swo
+*~
+
+# --- OS & Google Drive Sync Noise ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+desktop.ini
+$RECYCLE.BIN/
+*.gdoc
+*.gsheet
+*.gslides
+.tmp.drivedownload/
+.tmp.driveupload/
+
+# --- Logs, Temp & Local AI Scratch ---
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+.cache/
+.gemini/
+.claude/
+.antigravity/

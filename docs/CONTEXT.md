@@ -1,0 +1,104 @@
+# KioskKhata — Project Context & Domain Spec (`CONTEXT.md`)
+
+## 1. Overview
+**KioskKhata** is an on-site, **100% offline** walk-in queue and staff management system for service businesses such as salons, grooming shops, and clinics. Everything runs locally on a single shop device with no cloud server or internet requirement.
+
+The owner configures the business, services, and staff once. Walk-in customers then self-register at the kiosk, receive a queue token (e.g., `T-004`), and see their estimated turn. The shop dashboard shows in real time who is working, who is free, who is waiting, and when each customer will be served.
+
+## 2. Core Principles
+- **Offline-first & on-site:** Zero external APIs, cloud sync, or CDN dependencies.
+- **Minimal customer identity:** Customers are identified strictly by **name** and **queue token**. No phone number, email, account, or face scan.
+- **Non-technical UX:** Clear, readable on a phone or tablet without training.
+- **Leaf-level truth:** Only final (leaf) service items are booked, priced, timed, and assigned in staff permissions.
+- **Calculated dashboard:** Every metric and estimate is derived from live customer and staff records — never manually entered.
+
+## 3. Users & Roles
+| Role | Responsibilities | Auth / Identity |
+|---|---|---|
+| **Owner / Admin** (1 or more) | Sets up business, services, staff; activates live mode; monitors dashboard; sets staff attendance; marks services started/completed/left. Can optionally also be a serving staff member. | 4–6 digit PIN (stored hashed) |
+| **Staff** | Performs assigned final service items during configured shifts. Attendance status: `present`, `break`, or `leave`. | Name, 10-digit mobile, optional shift |
+| **Walk-in Customer** | Self-registers at the kiosk; picks service & optional preferred staff; receives token & wait estimate; may change requested service while waiting. | Name + daily token (e.g., `T-004`) |
+
+## 4. Setup Flow (Owner, 6 Steps)
+1. **Business:** Name, location, 10-digit phone, opening/closing hours, weekly off-days (optional).
+2. **Owner:** Name, 10-digit mobile, optional email, address, "also serves customers?" toggle (auto-creates linked staff record if yes), 4–6 digit Admin PIN. Co-owners allowed.
+3. **Service Tree:** Unlimited-depth tree of categories, subcategories, prices, and time rules.
+4. **Staff:** Name, 10-digit mobile, optional shift start/end (blank = business hours), and service permissions (`all` or custom tree selection).
+5. **Preview & Readiness Check:**
+   - Each staff member with their assigned services.
+   - Each final service item with the staff members who can perform it.
+   - Readiness checks (blocking red errors vs amber warnings, e.g., uncovered services, shifts outside opening hours).
+6. **Go Live:** Confirm with Owner PIN; kiosk opens for self-service and owner dashboard starts.
+
+## 5. Service Tree Rules
+Every node answers two questions:
+1. **Does it have subcategories?**
+   - **No** → **Final item (leaf):** priced, timed, and bookable.
+   - **Yes** → **Branch:** display-only container; triggers question 2.
+2. **Do all its subcategories have the same price?**
+   - **Yes** → One `common_price` applies to all its descendants.
+   - **No** → Each child manages its own pricing and answers the same two questions independently.
+
+Additional rules:
+- Unlimited nesting depth; siblings can terminate at completely different depths.
+- Sibling names must be unique (case-insensitive).
+- **Time rule** (final items only):
+  - **Fixed:** single `duration_min`.
+  - **Dynamic:** `min_min`, `max_min`, and `buffer_min`.
+
+Examples:
+- *Haircut* (branch, same price = 500) → *Men's*, *Women's*, *Children's*.
+- *Facial Treatment* (branch, mixed) → *Basic Facial* (own price) + *Advanced Facial* (same price) → *Gold*, *Pearl*, *Herbal*.
+- *Beauty Package* → 4+ levels deep with mixed pricing.
+
+## 6. Staff Permissions
+- Every staff member has: name, 10-digit mobile, optional shift (`start`, `end`), and `provides_all` flag.
+- If `provides_all = true`, all current (and future) final items are assigned automatically.
+- If `provides_all = false`, the owner selects via the service tree UI:
+  - Checking a branch selects all its descendant leaves.
+  - Unchecking a branch clears all its descendant leaves.
+  - A branch renders **mixed/partial** when only some descendants are selected.
+- **Storage rule:** Only `(staff_id, final_item_id)` pairs are stored. Branch states are always computed. Assigning one nested item never grants its siblings.
+
+Supported assignment cases: all services, one service, multiple whole services, one nested item, one whole branch, cherry-picked items across branches, different shifts per person.
+
+## 7. Customer Journey (Self-Service Kiosk)
+1. Customer taps kiosk to start.
+2. Enters **name**.
+3. Navigates the service tree down to a **final item**.
+4. Optionally picks a **preferred staff member** (from currently present staff eligible for that item) or leaves it as **"Anyone"**.
+5. Receives **queue token** (e.g., `T-004`) + expected turn (relative & clock range).
+6. Waits for their turn.
+7. While `waiting`, may **change their requested service** (triggers immediate ETA recalculation).
+8. Shop side records `Start`, `Complete (Done)`, and `Left` (customer does not operate these).
+
+## 8. Queue & Estimate Rules
+- **Present staff:** `attendance == 'in'` AND today is not a weekly off-day AND `shift_start <= now < shift_end` (blank shift defaults to business hours). Break, leave, off-shift, or absent staff are never assigned.
+- **Eligible staff:** present staff who have the customer's final item in their permissions (restricted to `preferred_staff_id` if selected).
+- **Assignment order:** Greedy in token order — assign each waiting customer to the eligible staff member who becomes free soonest, then advance that staff member's availability by that customer's duration `[best, worst]`.
+- **Duration bounds:**
+  - Fixed: `[duration_min, duration_min]`.
+  - Dynamic: `[min_min, max_min + buffer_min]`.
+- **Expected turn display:** Relative range (`"after 15 to 35 min"`) + clock range (`"10:15 to 10:35 AM"`), or a single value when best == worst.
+- **No eligible staff:** Clearly marked as `"No eligible staff present"`.
+- **Start rule:** Only when assigned staff is free AND customer is first in that staff member's line.
+- **Running late:** Active service where `now > started_at + worst_duration`.
+- **Recalculation triggers:** registration, service start, service finish, customer leaves, customer changes service, staff attendance/shift change, or clock advancing.
+
+## 9. Dashboard Requirements
+Quick to read on a phone. **No charts, no revenue, no reports.**
+- **Counts:** Active, Present staff, Busy, Free (`present == busy + free`). Separate today counts for Waiting, Completed, Left (zero double-counting).
+- **Per present staff member:**
+  - Busy: token, customer name, full service path (`A › B › C`), start time, best/worst end times, running-late flag, waiting count for this staff.
+  - Free: list of services they can perform, waiting count for this staff.
+  - Non-present staff (break/leave/off-shift) are hidden from the floor list.
+- **Waiting queue:** Next customer prominent, next few below, toggle for full queue. Each row shows token, name, full service path, preferred staff (if any), queue position, expected turn (relative + clock), and status.
+- **Controls:** Owner can change staff attendance (`present`, `break`, `leave`) and trigger `Start` / `Done` / `Left`.
+
+## 10. Deferred / Out of Scope (v1.0)
+The following are intentionally **not** designed yet and must not be added to v1.0 schema/UI until explicitly requested:
+- Staff payments, salaries, and commission rules
+- Customer billing, discounts, taxes, and receipts
+- Revenue analytics, charts, and historical reports
+- Cloud sync, multi-branch support, and online booking
+- Biometric / face recognition (deprecated from the v0.1 prototype)

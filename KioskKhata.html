@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KioskKhata</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#f6f3ee;--sf:#fff;--ink:#1d2433;--mu:#667085;--ln:#ddd6c9;--ac:#0f6b63;--ai:#fff;--mk:#e8a317;--so:#e3f1ef;--er:#b42318;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a22;--sf:#1c242f;--ink:#eef1f5;--mu:#9aa5b5;--ln:#2f3a48;--ac:#3fb5a8;--ai:#0b1a18;--mk:#f0b43a;--so:#1f3a38;--er:#f97066;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141a22;--sf:#1c242f;--ink:#eef1f5;--mu:#9aa5b5;--ln:#2f3a48;--ac:#3fb5a8;--ai:#0b1a18;--mk:#f0b43a;--so:#1f3a38;--er:#f97066;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Mukta,system-ui,sans-serif}
+#app{max-width:480px;margin:0 auto;padding:14px 16px 8px}
+h1{font-size:26px;line-height:1.2;font-weight:800;margin:16px 0 4px;letter-spacing:-.01em}
+.sub,.mu,small,.note{color:var(--mu)}.sub{margin:0 0 14px}small{display:block;font-size:13px}.note{font-size:14px}
+.prog{display:flex;gap:4px}.prog span{flex:1;font-size:12px;color:var(--mu);border-top:3px solid var(--ln);padding-top:3px}.prog .on{border-color:var(--ac);color:var(--ink)}
+label{display:block;margin:10px 0;font-weight:600;font-size:14px}
+input{display:block;width:100%;margin-top:4px;padding:10px 12px;font:inherit;color:var(--ink);background:var(--sf);border:1px solid var(--ln);border-radius:8px}
+.lab{font-weight:600;font-size:14px;margin:14px 0 6px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg,.chips{display:flex;gap:6px;flex-wrap:wrap}.seg button,.chip{all:unset;cursor:pointer;padding:8px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)}
+.seg button{flex:1;text-align:center}.seg .on,.chip.on{background:var(--so);border-color:var(--ac);font-weight:600}
+.pri,.ghost{all:unset;cursor:pointer;text-align:center;padding:11px 18px;border-radius:8px;font-weight:600}
+.pri{background:var(--ac);color:var(--ai)}.pri[disabled]{opacity:.4;cursor:not-allowed}.ghost{border:1px solid var(--ln);background:var(--sf)}
+.wide{display:block;margin-top:10px;width:100%}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.row{all:unset;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:11px 12px;margin-top:8px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)}
+div.row{cursor:default}
+.tag{font-size:12px;padding:2px 9px;border-radius:99px;white-space:nowrap}.tag.ok{background:var(--so)}.tag.bad{background:var(--mk);color:#1d2433}
+.err{color:var(--er);min-height:22px;margin:12px 0 0;font-size:14px}
+.foot{position:sticky;bottom:0;display:flex;justify-content:space-between;gap:10px;padding:10px 0 calc(12px + env(safe-area-inset-bottom,0px));background:var(--bg)}.foot .pri{flex:1}
+.crumb{color:var(--mu);font-size:14px;margin:0}.center{text-align:center}
+.oval{width:120px;height:150px;margin:10px auto;border:3px dashed var(--ln);border-radius:50%;display:grid;place-items:center;font-size:34px;color:var(--mu)}.oval.done{border:3px solid var(--ac);color:var(--ac)}
+.trow{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed var(--ln)}.trow span{flex:1}
+.caret{all:unset;cursor:pointer;width:22px;text-align:center;color:var(--mu)}.caret.e{visibility:hidden}
+.box{all:unset;cursor:pointer;width:22px;height:22px;border:2px solid var(--mu);border-radius:5px;display:grid;place-items:center;font-weight:800;color:var(--ai);flex:none}
+.box[aria-checked="true"]{background:var(--ac);border-color:var(--ac)}.box[aria-checked="mixed"]{background:var(--mk);border-color:var(--mk);color:#1d2433}
+.chk{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-top:8px;border-radius:8px;border:1px solid var(--ln);background:var(--sf)}.chk span{flex:1}.chk b{width:22px;text-align:center}
+.chk.ok b{color:var(--ac)}.chk.warn b{color:var(--mk)}.chk.bad b{color:var(--er)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat{padding:12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);color:var(--mu)}.stat b{display:block;font-size:26px;color:var(--ink)}
+.c4{grid-template-columns:repeat(4,1fr)}.c4 .stat{padding:8px;font-size:12px}.c4 .stat b{font-size:22px}
+.regbar{display:flex;align-items:center;gap:12px;margin:12px 0}.regbar>span{flex:1}.regbar label{margin:0;font-size:12px;color:var(--mu)}.regbar input{padding:4px 6px;width:96px}
+.fab{all:unset;cursor:pointer;width:64px;height:64px;border-radius:50%;background:var(--ac);color:var(--ai);display:grid;place-items:center;font-size:30px;flex:none}
+.sr,.q{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:10px 12px;margin-top:8px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)}
+.q.big{border:2px solid var(--ac);font-size:17px}.qb{display:flex;flex-direction:column;gap:6px}
+.card{padding:12px;border:1px solid var(--ln);border-radius:10px;background:var(--sf);margin:8px 0}
+.pv{padding-left:18px;margin:4px 0;font-size:14px}details{margin-top:14px}summary{cursor:pointer;font-weight:600}
+</style></head><body><div id="app"></div>
+<script>
+const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],TEL=/^\d{10}$/;
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const def=()=>({step:'welcome',biz:{wk:[],open:'08:00',close:'20:00'},owners:[],od:{st:false},tree:[],staff:[],sf:{sel:[]},n:0,op:[]});
+let S;try{S=JSON.parse(localStorage.getItem('kk'))}catch(e){}
+S=S||def();S.scan=0;
+const save=()=>{try{localStorage.setItem('kk',JSON.stringify(S))}catch(e){}};
+const root=k=>/^N\./.test(k)?{N:find(S.edit)}:S;
+const get=k=>k.split('.').reduce((a,b)=>a==null?a:a[b],root(k));
+const put=(k,v)=>{const a=k.split('.'),l=a.pop();a.reduce((x,y)=>x[y],root(k))[l]=v};
+function find(id,a=S.tree){for(const x of a){if(x.id===id)return x;const r=find(id,x.c);if(r)return r}return null}
+function leaves(x){return x.has===true?x.c.flatMap(leaves):[x]}
+const LV=()=>S.tree.flatMap(leaves);
+function number(a,p){a.forEach((x,i)=>{x.no=(p?p+'.':'')+(i+1);number(x.c,x.no)})}
+const mk=p=>({id:'n'+(++S.n),p,name:'',has:null,same:null,c:[],tt:'fixed',buf:0});
+const pr=x=>{const p=find(x.p);return p&&p.same?p.common:x.price};
+const tm=x=>x.tt==='dynamic'?x.min+'–'+x.max+' min plus '+(x.buf||0)+' buffer':x.dur+' min';
+function nodeErr(x){const p=find(x.p),sib=p?p.c:S.tree;
+if(!x.name?.trim())return'Enter a name';
+if(sib.some(y=>y!==x&&y.name?.trim().toLowerCase()===x.name.trim().toLowerCase()))return'Another item here already has this name';
+if(x.has==null)return'Say whether it has subcategories';
+if(x.has){if(x.same==null)return'Say whether the subcategories share one price';if(x.same&&!(x.common>0))return'Enter the common price';return x.c.length?'':'Add at least one subcategory'}
+if(!(p&&p.same)&&!(x.price>0))return'Enter a price';
+if(x.tt==='dynamic')return!(x.min>0)||!(x.max>=x.min)?'Maximum time must be at least the minimum':x.buf<0?'Buffer cannot be negative':'';
+return x.dur>0?'':'Enter the duration in minutes'}
+function done(x){return!nodeErr(x)&&x.c.every(done)}
+function chk(){const b=ER.biz(),un=LV().filter(l=>!S.staff.some(s=>s.sel.includes(l.id))),sh=S.staff.filter(s=>(s.st&&s.st<S.biz.open)||(s.en&&s.en>S.biz.close));
+return[{t:'Business profile',ok:!b,d:b,go:'biz'},{t:'Owner and PIN',ok:S.owners.length>0,d:'Register at least one owner',go:'owner'},{t:'Services, prices and times',ok:!ER.services(),d:ER.services(),go:'services'},{t:'Staff added',ok:S.staff.length>0,d:'Add at least one staff member',go:'staff'},{t:'Staff faces registered',ok:S.staff.every(s=>s.face),d:'Some staff have no face registered',go:'faces'},
+{t:'Every final item has a staff member',ok:!un.length,w:1,d:'No staff yet for '+un.slice(0,4).map(x=>x.name).join(', ')+(un.length>4?' and '+(un.length-4)+' more':''),go:'staff'},
+{t:'Shifts inside opening hours',ok:!sh.length,w:1,d:sh.map(s=>s.name).join(', ')+' work outside opening hours',go:'staff'}]}
+const ER={
+biz:()=>{const b=S.biz;return!b.name?.trim()?'Enter the business name':!b.loc?.trim()?'Enter the location':!TEL.test(b.tel||'')?'Enter a 10-digit phone number':b.open>=b.close?'Closing time must be after opening time':''},
+owner:()=>{const o=S.od;return!o.name?.trim()?'Enter the owner’s name':!TEL.test(o.tel||'')?'Enter a 10-digit mobile number':!o.addr?.trim()?'Enter the owner’s address':o.mail&&!/.+@.+\..+/.test(o.mail)?'That email address looks incomplete':''},
+face:()=>{const o=S.od;return!o.face?'Scan your face, or choose PIN only':!/^\d{4,6}$/.test(o.pin||'')?'Set a PIN of 4 to 6 digits':['0000','1111','1234','123456'].includes(o.pin)?'Choose a PIN that is harder to guess':o.pin!==o.pin2?'The two PINs do not match':''},
+services:()=>!S.tree.length?'Add at least one service':S.tree.every(done)?'':'Finish the items marked “Needs attention”',
+node:()=>nodeErr(find(S.edit)),
+staff:()=>S.staff.length?'':'Add at least one staff member',
+sform:()=>{const f=S.sf;return!f.name?.trim()?'Enter the staff name':!TEL.test(f.tel||'')?'Enter a 10-digit mobile number':f.st&&f.en&&f.st>=f.en?'Shift end must be after shift start':f.all==null?'Say whether this staff provides all services':''},
+faces:()=>S.staff.every(s=>s.face)?'':'Register a face for every staff member',
+preview:()=>chk().some(c=>!c.ok&&!c.w)?'Fix the red items to go live':'',
+live:()=>''};
+const F=(l,k,t='text',p='')=>`<label>${l}<input data-k="${k}" type="${t}" value="${esc(get(k))}" placeholder="${p}" ${t==='password'?'inputmode="numeric" maxlength="6" autocomplete="off"':''}></label>`;
+const SG=(k,o)=>`<div class="seg">${o.map(([v,l])=>`<button class="${get(k)===v?'on':''}" data-a="set" data-k="${k}" data-v="${esc(JSON.stringify(v))}">${l}</button>`).join('')}</div>`;
+const prev=a=>`<ul class="pv">${a.map(x=>`<li>${x.no} ${esc(x.name)}${x.has===true?(x.same?' – all Rs. '+x.common:'')+prev(x.c):' – Rs. '+(pr(x)||'?')+', '+tm(x)}</li>`).join('')}</ul>`;
+const allBr=()=>{const r=[];(function f(a){a.forEach(x=>{if(x.has===true){r.push(x.id);f(x.c)}})})(S.tree);return r};
+function FV(){const m=['Look straight at the camera','Turn slightly left','Turn slightly right'],c=S.staff.find(s=>s.id===S.fid);
+return{t:'Register staff faces',s:'Each staff member scans their face for check-in. Owners who already scanned are done. This prototype simulates the scan.',bk:1,nx:'Continue to preview',b:(S.scan?`<div class="oval" aria-hidden="true">${S.scan}/3</div><p class="center"><b>${esc(c?.name)}</b><br>${m[S.scan-1]}</p>`:'')+S.staff.map(s=>`<div class="row"><span>${esc(s.name)}<small>${s.face?'Face registered':'Not registered yet'}</small></span>${s.face?'<span class="tag ok">Done</span>':`<button class="ghost" data-a="fscan" data-id="${s.id}">Scan face</button>`}</div>`).join('')}}
+function PVS(){number(S.tree);
+const st=S.staff.map(s=>`<details><summary>${esc(s.name)}, ${s.sel.length} of ${LV().length} items</summary>${S.tree.filter(x=>leaves(x).some(l=>s.sel.includes(l.id))).map(x=>`<p><b>${x.no} ${esc(x.name)}</b>: ${leaves(x).filter(l=>s.sel.includes(l.id)).map(l=>esc(l.name)).join(', ')}</p>`).join('')||'<p class="mu">No services assigned.</p>'}</details>`).join('');
+const sv=S.tree.map(x=>`<details><summary>${x.no} ${esc(x.name)}</summary>${leaves(x).map(l=>{const w=S.staff.filter(s=>s.sel.includes(l.id));return`<div class="row"><span>${l.no} ${esc(l.name)}<small>Rs. ${pr(l)||'?'}, ${tm(l)}</small><small>${w.length?w.map(s=>esc(s.name)).join(', '):'No staff assigned'}</small></span></div>`}).join('')}</details>`).join('');
+return`<p class="lab">Staff and their services</p>${st}<p class="lab">Services and who provides them</p>${sv}`}
+const V={
+welcome:()=>({t:'Hello, Owner! Welcome to Your Business.',s:'Set up your shop in five short parts: business, owner, services, staff, and review. Your answers save as you go.',nx:'Start setup',b:''}),
+biz:()=>({t:'Your business',s:'Tell us about the shop or service center.',bk:1,nx:'Next',b:F('Business name','biz.name','text','Birtamode Grooming & Care')+F('Location','biz.loc','text','Charpane, Birtamode, Jhapa')+F('Business phone','biz.tel','tel','98XXXXXXXX')+`<div class="two">${F('Opens','biz.open','time')}${F('Closes','biz.close','time')}</div><p class="lab">Weekly off-day(s)</p><div class="chips">${DAYS.map(d=>`<button class="chip ${S.biz.wk.includes(d)?'on':''}" data-a="wk" data-id="${d}">${d}</button>`).join('')}</div><p class="note">Leave empty if you are open every day.</p>`}),
+owner:()=>({t:S.owners.length?'Add another owner':'About the owner',s:'The primary owner has full control of this business.',bk:1,nx:'Next',b:F('Owner’s name','od.name')+F('Owner’s mobile','od.tel','tel','98XXXXXXXX')+F('Email (optional)','od.mail','email')+F('Owner’s address','od.addr')+`<p class="lab">Does the owner also serve customers?</p>`+SG('od.st',[[true,'Yes, mark as staff'],[false,'No, admin only']])}),
+face:()=>{const o=S.od,m=['Look straight at the camera','Turn slightly left','Turn slightly right'];return{t:'Secure your login',s:'Register a face scan for quick login, with a PIN as backup. This prototype simulates the scan and does not use your camera.',bk:1,nx:'Save owner',b:`<div class="oval ${o.face?'done':''}" aria-hidden="true">${o.face==='face'?'✓':S.scan?S.scan+'/3':'☺'}</div><p class="center">${S.scan?m[S.scan-1]:o.face==='face'?'Face registered':o.face==='pin'?'PIN only':''}</p>`+(!o.face&&!S.scan?`<button class="pri wide" data-a="scan">Start face scan</button><button class="ghost wide" data-a="pinonly">Use PIN only</button>`:'')+F('Admin PIN (4 to 6 digits)','od.pin','password')+F('Confirm PIN','od.pin2','password')}},
+owners:()=>({t:'Owners',s:'Add co-owners now, or continue.',nx:'Continue to services',b:S.owners.map((o,i)=>`<div class="row"><span>${esc(o.name)}<small>${i?'Co-owner':'Primary owner'}, ${o.face==='face'?'face and PIN':'PIN only'}${o.st?', also staff':''}</small></span></div>`).join('')+`<button class="ghost wide" data-a="addowner">+ Add another owner</button>`}),
+services:()=>{number(S.tree);return{t:'Your services',s:'Build each service and its subcategories. Every branch decides for itself.',bk:1,nx:'Continue to staff',b:(S.tree.map(x=>`<button class="row" data-a="open" data-id="${x.id}"><span><b>${x.no}</b> ${esc(x.name||'Untitled')}<small>${leaves(x).length} final item(s)</small></span><span class="tag ${done(x)?'ok':'bad'}">${done(x)?'Complete':'Needs attention'}</span></button>`).join('')||'<p class="mu">No services yet.</p>')+`<button class="ghost wide" data-a="addroot">+ Add service</button>`+(S.tree.length?'':`<button class="ghost wide" data-a="sample">Load the six sample services</button>`)+(S.tree.length?`<details><summary>Tree preview</summary>${prev(S.tree)}</details>`:'')}},
+node:()=>{const x=find(S.edit),p=find(x.p),inh=p&&p.same,path=[];for(let q=p;q;q=find(q.p))path.unshift(q.name||'Untitled');number(S.tree);
+let b=`<p class="crumb">${[...path,x.name||'New item'].map(esc).join(' › ')}</p>`+F(p?'Subcategory name':'Service name','N.name','text',p?'Men’s Haircut':'Haircut')+`<p class="lab">Does it have subcategories?</p>`+SG('N.has',[[true,'Yes'],[false,'No']]);
+if(x.has===true){b+=`<p class="lab">Do all subcategories have the same price?</p>`+SG('N.same',[[true,'Yes, one price'],[false,'No, different']]);if(x.same)b+=F('Common price (Rs.)','N.common','number','500');
+b+=`<p class="lab">Subcategories</p>`+(x.c.map(c=>`<button class="row" data-a="open" data-id="${c.id}"><span>${esc(c.name||'Untitled')}</span><span class="tag ${done(c)?'ok':'bad'}">${done(c)?'Complete':'Needs attention'}</span></button>`).join('')||'<p class="mu">None yet.</p>')+`<button class="ghost wide" data-a="addsub">+ Add subcategory</button>`}
+if(x.has===false){b+=inh?`<p class="note">Price Rs. ${p.common} comes from ${esc(p.name)}.</p>`:F('Price (Rs.)','N.price','number','300');b+=`<p class="lab">How long does it take?</p>`+SG('N.tt',[['fixed','Fixed'],['dynamic','Dynamic']]);b+=x.tt==='dynamic'?`<div class="two">${F('Minimum (min)','N.min','number','25')}${F('Maximum (min)','N.max','number','45')}</div>`+F('Buffer time (min)','N.buf','number','5'):F('Duration (min)','N.dur','number','20')}
+return{t:p?'Subcategory':'Service',bk:1,nx:'Save item',b:b+`<button class="ghost wide" data-a="addsib">Save and add another here</button>`}},
+staff:()=>({t:'Your staff',s:'Add everyone who serves customers, then choose what each person can do.',bk:1,nx:'Continue to face registration',b:S.staff.map(s=>`<button class="row" data-a="editstaff" data-id="${s.id}"><span>${esc(s.name)}<small>${s.st?s.st+' to '+s.en:'Business hours'}</small></span><span class="tag ${s.sel.length?'ok':'bad'}">${s.sel.length} of ${LV().length}</span></button>`).join('')+`<button class="ghost wide" data-a="newstaff">+ Add staff</button>`+(S.sample&&!S.staff.some(s=>!s.oid)?`<button class="ghost wide" data-a="sstaff">Load the eight example staff</button>`:'')}),
+sform:()=>({t:S.sf.id?'Edit staff':'Add staff',bk:1,nx:S.sf.all===false?'Choose services':'Save staff',b:F('Staff name','sf.name')+F('Mobile number','sf.tel','tel','98XXXXXXXX')+`<div class="two">${F('Shift start (optional)','sf.st','time')}${F('Shift end','sf.en','time')}</div><p class="lab">Does this staff provide all services?</p>`+SG('sf.all',[[true,'Yes, all'],[false,'No, choose']])+(S.sf.all?`<p class="note">All ${LV().length} final items are assigned automatically.</p>`:'')}),
+sassign:()=>{number(S.tree);const sel=S.sf.sel,row=(x,d)=>{const l=leaves(x).map(y=>y.id),k=l.filter(i=>sel.includes(i)).length,m=k===0?'false':k===l.length?'true':'mixed',br=x.has===true,o=S.op.includes(x.id);return`<div class="trow" style="padding-left:${d*18}px"><button class="caret ${br?'':'e'}" data-a="cr" data-id="${x.id}" aria-label="Expand or collapse ${esc(x.name)}">${o?'▾':'▸'}</button><button class="box" role="checkbox" aria-checked="${m}" aria-label="${esc(x.name)}" data-a="tg" data-id="${x.id}">${m==='true'?'✓':m==='mixed'?'–':''}</button><span><small>${x.no}</small>${esc(x.name)}</span>${br?`<small>${k}/${l.length}</small>`:''}</div>`+(br&&o?x.c.map(c=>row(c,d+1)).join(''):'')};
+return{t:'What can '+esc(S.sf.name)+' do?',s:'Tap a box to give or remove a whole branch. A yellow dash means some items inside.',bk:1,nx:'Save staff',b:S.tree.map(x=>row(x,0)).join('')+`<p class="note"><b>${sel.length}</b> of ${LV().length} final items selected.</p>`}},
+faces:FV,preview:()=>({t:'Preview and review',s:'Check everything before you open the dashboard. Red items must be fixed first; amber items are warnings.',bk:1,nx:'Go to dashboard',b:'<p class="lab">Readiness</p>'+chk().map(c=>`<div class="chk ${c.ok?'ok':c.w?'warn':'bad'}"><b>${c.ok?'✓':c.w?'!':'✕'}</b><span>${c.t}${c.ok?'':`<small>${esc(c.d)}</small>`}</span>${c.ok?'':`<button class="ghost" data-a="go" data-id="${c.go}">Fix</button>`}</div>`).join('')+PVS()}),
+live:()=>S.active?{t:esc(S.biz.name)+' is live',s:'Setup is complete. Booking and billing come next.',b:`<div class="stats">${[['Owners',S.owners.length],['Services',S.tree.length],['Final items',LV().length],['Staff',S.staff.length],['Faces registered',S.staff.filter(s=>s.face).length]].map(([a,n])=>`<div class="stat"><b>${n}</b>${a}</div>`).join('')}</div>`+S.staff.map(s=>`<div class="row"><span>${esc(s.name)}<small>${s.sel.length} items</small></span></div>`).join('')+`<button class="ghost wide" data-a="go" data-id="services">Edit services</button><button class="ghost wide" data-a="go" data-id="staff">Edit staff</button><button class="ghost wide" data-a="reset">Start over</button>`}:{t:'Ready to go live?',s:'Confirm with an owner PIN.',bk:1,nx:'Activate business',b:F('Owner PIN','lp','password')}};
+const now=()=>Date.now()+(S.off||0),T=ms=>new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),HM=ms=>{const d=new Date(ms);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const cu=()=>S.cu=S.cu||[],dur=l=>l.tt==='dynamic'?[l.min,l.max+(l.buf||0)]:[l.dur,l.dur];
+const full=id=>{const a=[];for(let x=find(id);x;x=find(x.p))a.unshift(x.name);return a.join(' › ')};
+const here=s=>{const p=(S.pres||{})[s.id]||'in',h=HM(now());return p==='in'&&h>=(s.st||S.biz.open)&&h<(s.en||S.biz.close)};
+const act=s=>cu().find(c=>c.st==='active'&&c.sid===s.id);
+const addC=(leaf,pref)=>{const q=S.q=(S.q||0)+1;cu().push({id:'c'+(++S.n),q,leaf,pref,st:'wait'})};
+function est(){const n=now(),P=S.staff.filter(here),av={};S.en=n;
+P.forEach(s=>{const a=act(s);if(a){const[b,w]=dur(find(a.leaf));av[s.id]=[Math.max(n,a.start+b*6e4),Math.max(n,a.start+w*6e4)]}else av[s.id]=[n,n]});
+cu().filter(c=>c.st==='wait').forEach(c=>{const l=find(c.leaf),el=l?P.filter(s=>s.sel.includes(c.leaf)&&(!c.pref||c.pref===s.id)):[];
+if(!el.length){c.eta=null;return}
+el.sort((a,b)=>av[a.id][1]-av[b.id][1]||av[a.id][0]-av[b.id][0]);const s=el[0],[b,w]=dur(l),a=av[s.id];c.eta={sid:s.id,b:a[0],w:a[1]};av[s.id]=[a[0]+b*6e4,a[1]+w*6e4]});return P}
+const rng=(a,b,f)=>a===b?f(a):f(a)+'–'+f(b),rel=ms=>Math.max(0,Math.round((ms-S.en)/6e4));
+const wt=c=>!c.eta?'No eligible staff present':c.eta.w<=S.en?'Ready now':'After '+rng(rel(c.eta.b),rel(c.eta.w),x=>x)+' min, '+rng(c.eta.b,c.eta.w,T);
+function DASH(){const P=est(),W=cu().filter(c=>c.st==='wait'),A=cu().filter(c=>c.st==='active'),D=cu().filter(c=>c.st==='done').length,Lf=cu().filter(c=>c.st==='left').length,busy=P.filter(act),free=P.filter(s=>!act(s));
+const nm=c=>esc(c.name||'Customer '+c.q);
+const qrow=(c,big)=>`<div class='q ${big?'big':''}'><div><b>#${c.q}</b> ${nm(c)}<small>${esc(full(c.leaf))}${c.pref?', wants '+esc(S.staff.find(s=>s.id===c.pref)?.name):''}</small><small>${wt(c)}</small></div><div class='qb'>${c.eta&&c.eta.b<=S.en&&!act({id:c.eta.sid})?`<button class='pri' data-a='start' data-id='${c.id}'>Start</button>`:''}<button class='ghost' data-a='left' data-id='${c.id}'>Left</button></div></div>`;
+const sr=s=>{const a=act(s),n=W.filter(c=>c.eta&&c.eta.sid===s.id).length;
+if(a){const[b,w]=dur(find(a.leaf));return`<div class='sr'><div><b>${esc(s.name)}</b> <span class='tag bad'>Busy</span><small>${nm(a)}, ${esc(full(a.leaf))}</small><small>Started ${T(a.start)}, ends ${rng(a.start+b*6e4,a.start+w*6e4,T)}${now()>a.start+w*6e4?' (running late)':''}</small><small>${n} waiting</small></div><button class='ghost' data-a='done' data-id='${s.id}'>Done</button></div>`}
+const can=s.sel.length===LV().length?'all services':S.tree.filter(x=>leaves(x).some(l=>s.sel.includes(l.id))).map(x=>esc(x.name)).join(', ')||'no services yet';
+return`<div class='sr'><div><b>${esc(s.name)}</b> <span class='tag ok'>Free</span><small>Can do ${can}</small><small>${n} waiting</small></div></div>`};
+const g=S.reg;let reg='';
+if(g){if(g.s==='scan')reg=`<div class='card'><div class='oval'>${S.rs||'☺'}</div><p class='center'>${S.rs?['Look straight at the camera','Turn slightly left','Turn slightly right'][S.rs-1]:'Ready to scan the customer’s face'}</p>${S.rs?'':`<button class='pri wide' data-a='rscan'>Start scan</button>`}<button class='ghost wide' data-a='rx'>Cancel</button></div>`;
+else if(g.s==='pick'){const last=g.path[g.path.length-1],cur=last?find(last).c:S.tree;reg=`<div class='card'><p class='lab'>${last?esc(full(last)):'What does the customer need?'}</p>${cur.map(x=>`<button class='row' data-a='pk' data-id='${x.id}'><span>${esc(x.name)}</span><small>${x.has===true?'›':'Rs. '+(pr(x)||'?')}</small></button>`).join('')}<button class='ghost wide' data-a='pb'>${last?'Back':'Cancel'}</button></div>`}
+else{const el=P.filter(s=>s.sel.includes(g.leaf));reg=`<div class='card'><p class='lab'>${esc(full(g.leaf))}</p><p class='note'>Choose a preferred staff member, or anyone.</p><button class='row' data-a='join' data-id=''>Anyone available</button>${el.map(s=>`<button class='row' data-a='join' data-id='${s.id}'><span>${esc(s.name)}</span><small>${act(s)?'Busy':'Free'}</small></button>`).join('')}<button class='ghost wide' data-a='rx'>Cancel</button></div>`}}
+const cnt=a=>`<div class='stats c4'>${a.map(([x,n])=>`<div class='stat'><b>${n}</b>${x}</div>`).join('')}</div>`;
+return{t:esc(S.biz.name),s:'Walk-in dashboard',b:
+cnt([['Active',A.length],['Present staff',P.length],['Busy',busy.length],['Free',free.length]])+
+`<div class='regbar'><button class='fab' data-a='reg' aria-label='Register a walk-in customer'>☺</button><span><b>Register walk-in</b><small>Tap the circle to scan the customer’s face</small></span><label>Now<input id='clk' type='time' value='${HM(now())}'></label></div>`+reg+
+`<p class='lab'>Staff on the floor</p>`+(P.map(sr).join('')||`<p class='mu'>No staff present right now.</p>`)+
+`<p class='lab'>Waiting (${W.length})</p>`+(W.length?W.slice(0,S.fq?W.length:3).map((c,i)=>qrow(c,!i)).join('')+(W.length>3?`<button class='ghost wide' data-a='fq'>${S.fq?'Show fewer':'View full queue ('+W.length+')'}</button>`:''):`<p class='mu'>Nobody is waiting.</p>`)+
+`<p class='lab'>Customers today</p>`+cnt([['Active',A.length],['Waiting',W.length],['Completed',D],['Left',Lf]])+
+`<details><summary>Staff attendance</summary>${S.staff.map(s=>`<p class='lab'>${esc(s.name)}</p><div class='seg'>${[['in','Present'],['break','Break'],['leave','Leave']].map(([v,l])=>`<button class='${((S.pres||{})[s.id]||'in')===v?'on':''}' data-a='pres' data-id='${s.id}' data-v='${v}'>${l}</button>`).join('')}</div>`).join('')}</details>`+
+`<button class='ghost wide' data-a='demo'>Add 4 demo walk-ins</button><button class='ghost wide' data-a='go' data-id='services'>Edit services</button><button class='ghost wide' data-a='go' data-id='staff'>Edit staff</button><button class='ghost wide' data-a='reset'>Start over</button>`}}
+V.live=DASH;
+const NX={welcome:'biz',biz:'owner',owner:'face',staff:'faces',faces:'preview'},BK={biz:'welcome',face:'owner',services:'owners',staff:'services',faces:'staff',preview:'faces',live:'preview',sform:'staff',sassign:'sform'};
+const L=(id,name,price,dur)=>({id,name,has:false,same:null,c:[],tt:'fixed',dur,buf:0,price}),B=(id,name,same,common,c)=>({id,name,has:true,same,common,c,tt:'fixed',buf:0});
+const link=(a,p)=>a.forEach(x=>{x.p=p;link(x.c,x.id)}),un=p=>LV().map(x=>x.id).filter(i=>i===p||i.startsWith(p+'.'));
+const A={
+set(d){const v=JSON.parse(d.v);put(d.k,v);if(d.k==='N.has'&&v===false)find(S.edit).c=[]},
+wk(d){const w=S.biz.wk;S.biz.wk=w.includes(d.id)?w.filter(x=>x!==d.id):[...w,d.id]},
+next(){const s=S.step;if(ER[s]?.())return;
+if(s==='face'){S.owners.push({...S.od,id:'o'+(++S.n)});S.od={st:false};S.step='owners'}
+else if(s==='owners')S.step='services';
+else if(s==='services'){S.owners.filter(o=>o.st&&!S.staff.some(t=>t.oid===o.id)).forEach(o=>S.staff.push({id:'s'+(++S.n),oid:o.id,name:o.name,tel:o.tel,sel:[],all:null,face:o.face==='face'?'face':null}));S.step='staff'}
+else if(s==='node')A.save();
+else if(s==='sform'){if(S.sf.all){S.sf.sel=LV().map(x=>x.id);A.sv()}else{S.op=allBr();S.step='sassign'}}
+else if(s==='sassign')A.sv();
+else if(s==='preview'){S.active=1;S.step='live'}
+else if(s==='live'){S.active=1}
+else S.step=NX[s]},
+back(){const s=S.step;if(s==='node'){const x=find(S.edit),l=x.p?find(x.p).c:S.tree;if(!x.name&&!x.c.length&&x.has==null)l.splice(l.indexOf(x),1);S.edit=x.p;S.step=x.p?'node':'services'}else if(s==='owner')S.step=S.owners.length?'owners':'biz';else S.step=BK[s]||'welcome'},
+save(){const x=find(S.edit);S.edit=x.p;S.step=x.p?'node':'services'},
+open(d){S.edit=d.id;S.step='node'},
+addroot(){const x=mk(null);S.tree.push(x);A.open({id:x.id})},
+addsub(){const p=find(S.edit),x=mk(p.id);p.c.push(x);S.edit=x.id},
+addsib(){const x=find(S.edit);if(nodeErr(x))return;const p=find(x.p),n=mk(x.p);(p?p.c:S.tree).push(n);S.edit=n.id},
+sample(){S.tree=[L('1','Hair Wash',300,20),B('2','Haircut',true,500,[L('2.1','Men’s Haircut',0,30),L('2.2','Women’s Haircut',0,45),L('2.3','Children’s Haircut',0,25)]),B('3','Hair Coloring',false,0,[L('3.1','Basic Coloring',1000,60),L('3.2','Premium Coloring',2000,90),L('3.3','Organic Coloring',2500,120)]),B('4','Facial Treatment',false,0,[L('4.1','Basic Facial',1000,40),B('4.2','Advanced Facial',true,2000,[L('4.2.1','Gold Facial',0,50),L('4.2.2','Pearl Facial',0,50),L('4.2.3','Herbal Facial',0,50)])]),B('5','Massage',false,0,[B('5.1','Body Massage',false,0,[B('5.1.1','Relaxation Massage',true,1500,[L('5.1.1.1','30-Minute Session',0,30),L('5.1.1.2','45-Minute Session',0,45),L('5.1.1.3','60-Minute Session',0,60)])]),L('5.2','Deep Tissue Massage',2500,60)]),B('6','Beauty Package',false,0,[B('6.1','Bridal Package',false,0,[B('6.1.1','Pre-Wedding Package',true,10000,[B('6.1.1.1','Skin Preparation',false,0,[L('6.1.1.1.1','Basic Skin Preparation',2000,45),L('6.1.1.1.2','Premium Skin Preparation',3000,60)]),L('6.1.1.2','Hair Preparation',0,40)]),L('6.1.2','Wedding Day Package',12000,120)])])];link(S.tree,null);S.sample=1},
+sstaff(){[['Ram Sharma','9800000001','09:00','17:00',LV().map(x=>x.id)],['Sita Thapa','9800000002','10:00','18:00',['1']],['Hari Karki','9800000003','08:00','16:00',[...un('1'),...un('2'),...un('3')]],['Mina Rai','9800000004','11:00','19:00',['4.2.1']],['Gita Gurung','9800000005','09:00','18:00',un('5')],['Ramesh Bista','9800000006','12:00','20:00',['2.1','2.3','4.1','6.1.1.1.1']],['Anu Magar','9800000007','10:00','19:00',['6.1.1.1.2']],['Deepak Limbu','9800000008','08:00','20:00',['1','2.1','3.2','3.3','5.1.1.2']]].forEach(([name,tel,st,en,sel])=>S.staff.push({id:'s'+(++S.n),name,tel,st,en,all:sel.length===LV().length,sel}))},
+newstaff(){S.sf={sel:[]};S.step='sform'},
+editstaff(d){const s=S.staff.find(t=>t.id===d.id);S.sf={...s,sel:[...s.sel]};S.step='sform'},
+sv(){const f={...S.sf,sel:[...S.sf.sel]};if(!f.id){f.id='s'+(++S.n);S.staff.push(f)}else S.staff=S.staff.map(t=>t.id===f.id?f:t);S.step='staff'},
+tg(d){const l=leaves(find(d.id)).map(y=>y.id),all=l.every(i=>S.sf.sel.includes(i));S.sf.sel=all?S.sf.sel.filter(i=>!l.includes(i)):[...new Set([...S.sf.sel,...l])]},
+cr(d){S.op=S.op.includes(d.id)?S.op.filter(i=>i!==d.id):[...S.op,d.id]},
+scan(){if(S.scan)return;S.scan=1;(function t(){setTimeout(()=>{if(S.scan<3){S.scan++;R();t()}else{S.scan=0;S.od.face='face';R()}},900)})()},
+pinonly(){S.od.face='pin'},
+fscan(d){if(S.scan)return;S.fid=d.id;S.scan=1;(function t(){setTimeout(()=>{if(S.scan<3){S.scan++;R();t()}else{S.scan=0;const s=S.staff.find(x=>x.id===S.fid);if(s)s.face='face';R()}},900)})()},
+addowner(){S.od={st:false};S.step='owner'},
+go(d){S.step=d.id},
+reg(){S.reg={s:'scan',path:[]};S.rs=0},
+rscan(){if(S.rs)return;S.rs=1;(function t(){setTimeout(()=>{if(!S.rs)return;if(S.rs<3){S.rs++;R();t()}else{S.rs=0;if(S.reg)S.reg.s='pick';R()}},800)})()},
+rx(){S.reg=null;S.rs=0},
+pk(d){const x=find(d.id);if(x.has===true)S.reg.path.push(d.id);else{S.reg.leaf=d.id;S.reg.s='pref'}},
+pb(){if(S.reg.path.length)S.reg.path.pop();else S.reg=null},
+join(d){addC(S.reg.leaf,d.id||null);S.reg=null},
+start(d){est();const c=cu().find(x=>x.id===d.id);if(c&&c.eta&&c.eta.b<=S.en&&!act({id:c.eta.sid})){c.st='active';c.sid=c.eta.sid;c.start=now()}},
+done(d){const a=act({id:d.id});if(a)a.st='done'},
+left(d){const c=cu().find(x=>x.id===d.id);if(c)c.st='left'},
+pres(d){S.pres=S.pres||{};S.pres[d.id]=d.v},
+fq(){S.fq=!S.fq},
+demo(){const L=LV();for(let i=0;i<4&&L.length;i++)addC(L[Math.floor(Math.random()*L.length)].id,null)},
+
+reset(){try{localStorage.removeItem('kk')}catch(e){}S=def()}};
+const IDX={biz:0,owner:1,face:1,owners:1,services:2,node:2,staff:3,faces:3,sform:3,sassign:3,preview:4,live:4};
+function R(){const v=V[S.step](),i=IDX[S.step];
+$('#app').innerHTML=(i==null?'':`<div class="prog">${['Business','Owner','Services','Staff','Review'].map((x,j)=>`<span class="${j<=i?'on':''}">${x}</span>`).join('')}</div>`)+`<h1>${v.t}</h1>${v.s?`<p class="sub">${v.s}</p>`:''}${v.b}<p class="err" id="er" role="status">${ER[S.step]?.()||''}</p><div class="foot">${v.bk?'<button class="ghost" data-a="back">Back</button>':'<span></span>'}${v.nx?`<button class="pri" id="nx" data-a="next" ${ER[S.step]?.()?'disabled':''}>${v.nx}</button>`:''}</div>`;save()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const f=A[b.dataset.a];if(f){const s=S.step;f(b.dataset);R();if(S.step!==s)scrollTo(0,0)}});
+document.addEventListener('input',e=>{const t=e.target,k=t.dataset.k;if(!k||t.tagName!=='INPUT')return;put(k,t.type==='number'?(t.value===''?undefined:+t.value):t.value);const m=ER[S.step]?.()||'';$('#er').textContent=m;const n=$('#nx');if(n)n.disabled=!!m;save()});
+document.addEventListener('change',e=>{if(e.target.id==='clk'&&e.target.value){const[h,m]=e.target.value.split(':'),d=new Date();d.setHours(+h,+m,0,0);S.off=d.getTime()-Date.now();R()}});
+setInterval(()=>{if(S.step==='live'&&!S.reg&&!document.activeElement?.matches('input'))R()},20000);
+R();
+</script></body></html>
