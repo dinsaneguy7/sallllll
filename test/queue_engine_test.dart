@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kioskkhata/core/db/app_database.dart';
-import 'package:kioskkhata/domain/models/models.dart';
-import 'package:kioskkhata/domain/services/app_controller.dart';
-import 'package:kioskkhata/domain/services/auth_service.dart';
-import 'package:kioskkhata/domain/services/queue_engine.dart';
-import 'package:kioskkhata/domain/services/service_tree_service.dart';
-import 'package:kioskkhata/domain/services/staff_service.dart';
+import 'package:kiosk_khata/core/db/app_database.dart';
+import 'package:kiosk_khata/domain/models/models.dart';
+import 'package:kiosk_khata/domain/services/app_controller.dart';
+import 'package:kiosk_khata/domain/services/auth_service.dart';
+import 'package:kiosk_khata/domain/services/queue_engine.dart';
+import 'package:kiosk_khata/domain/services/service_tree_service.dart';
+import 'package:kiosk_khata/domain/services/staff_service.dart';
 
 void main() {
   late InMemoryDatabase db;
