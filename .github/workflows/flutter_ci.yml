@@ -1,0 +1,71 @@
+name: KioskKhata Flutter CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  analyze_test_build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (for Android build)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Show Flutter version
+        run: flutter --version
+
+      - name: Generate missing platform folders (android, web) safely
+        run: |
+          if [ ! -d android ] || [ ! -d web ]; then
+            TMP_DIR=$(mktemp -d)
+            flutter create --org com.kioskkhata --project-name kiosk_khata --platforms android,web "$TMP_DIR/scaffold"
+            [ ! -d android ] && cp -r "$TMP_DIR/scaffold/android" ./android
+            [ ! -d web ] && cp -r "$TMP_DIR/scaffold/web" ./web
+            rm -rf "$TMP_DIR"
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run unit and widget tests
+        run: flutter test
+
+      - name: Build Flutter Web (release, offline-safe)
+        run: flutter build web --release --no-wasm-dry-run
+
+      - name: Build Android Debug APK
+        run: flutter build apk --debug
+
+      - name: Upload Web Build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kioskkhata-web-build
+          path: build/web
+          retention-days: 14
+
+      - name: Upload Android Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kioskkhata-android-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14

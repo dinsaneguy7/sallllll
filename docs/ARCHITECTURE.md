@@ -73,14 +73,17 @@ flowchart TB
 
 ## 3. Core Workflow Diagrams
 
-### 3.1 Setup → Readiness → Go Live
+### 3.1 Entry → Setup → Readiness → Go Live
+> **Phase 1 execution boundary:** Phase 1 implements `Welcome (Register / Login)` through `5. Preview & Readiness Check` (no staff login accounts, no customer kiosk/queue yet). See [PHASE_1.md](PHASE_1.md). **No schema DDL change needed** — `v1.0` already models all Phase 1 tables; `queue_customers` & `daily_counters` remain idle until Phase 2.
+
 ```mermaid
 flowchart LR
-    S1["1. Business Hours & Off-Days"] --> S2["2. Owner & PIN (optional Staff)"]
-    S2 --> S3["3. Service Tree (Prices & Times)"]
+    W["0. Welcome (Register | Login)"] --> S2["1. Owner & PIN (optional Staff)"]
+    S2 --> S1["2. Business Hours & Off-Days"]
+    S1 --> S3["3. Service Tree (Prices & Times)"]
     S3 --> S4["4. Staff Shifts & Leaf Permissions"]
     S4 --> S5["5. Preview & Readiness Check"]
-    S5 -->|"Blocking red errors = 0"| S6["6. Owner PIN Confirm → Go Live"]
+    S5 -->|"Phase 2: Blocking red errors = 0"| S6["6. Owner PIN Confirm → Go Live"]
     S5 -.->|"Fix errors"| S3
 ```
 

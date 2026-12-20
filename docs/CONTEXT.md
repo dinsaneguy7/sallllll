@@ -19,7 +19,10 @@ The owner configures the business, services, and staff once. Walk-in customers t
 | **Staff** | Performs assigned final service items during configured shifts. Attendance status: `present`, `break`, or `leave`. | Name, 10-digit mobile, optional shift |
 | **Walk-in Customer** | Self-registers at the kiosk; picks service & optional preferred staff; receives token & wait estimate; may change requested service while waiting. | Name + daily token (e.g., `T-004`) |
 
-## 4. Setup Flow (Owner, 6 Steps)
+## 4. Setup Flow (Entry & Phase 1 Scope)
+> **Phase 1 blueprint:** See [PHASE_1.md](PHASE_1.md) for the exact Phase 1 screen specs, validations, and Flutter folder plan.
+
+0. **Welcome Screen (Entry):** Simple opening screen with **Register** (first-time Admin + store setup) and **Login** (returning Admin via 4–6 digit PIN). Once at least one owner exists, adding co-owners requires an authenticated Admin session. **No staff login accounts are created in Phase 1.**
 1. **Business:** Name, location, 10-digit phone, opening/closing hours, weekly off-days (optional).
 2. **Owner:** Name, 10-digit mobile, optional email, address, "also serves customers?" toggle (auto-creates linked staff record if yes), 4–6 digit Admin PIN. Co-owners allowed.
 3. **Service Tree:** Unlimited-depth tree of categories, subcategories, prices, and time rules.

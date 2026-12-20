@@ -4,73 +4,69 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** Spec & architecture locked (`docs/` complete); prototype untouched.
-- **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (no local Flutter/SDK tasks).
-- **Schema Version:** `v1.0` (canonical SQLite DDL + Web adapter mapping in [ARCHITECTURE.md](ARCHITECTURE.md)).
-- **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, 33,128 bytes, single-file `localStorage['kk']`, still has deprecated face-scan flows).
-- **Deferred Scope:** Staff payments/payroll, billing, receipts, revenue reports, charts, cloud sync.
-- **Next Step:** Scaffold Flutter project + `.github/workflows/` CI (analyze, test, APK, Web build) so everything runs on GitHub Actions.
+- **Phase:** **Phase 1 Flutter implementation complete** (code + tests + CI workflow written locally; **NOT yet pushed / CI-verified**).
+- **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`).
+- **Schema Version:** `v1.0` (`AppDatabase` contract implemented via `LocalDatabase` using `shared_preferences` JSON tables for Android/Web parity + `InMemoryDatabase` for tests; SQLite/Drift swap deferred to Phase 2+).
+- **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
+- **Codebase Reference:** [structure.md](../structure.md) (Phase 1 structures, classes, methods, paradigms, patterns).
+- **Deferred Scope:** Staff login accounts, Customer kiosk/queue/dashboard (Phase 2+), payments/payroll, billing, receipts, revenue reports, charts, cloud sync.
+- **Next Step (New Chat):** Push to GitHub to trigger `.github/workflows/flutter_ci.yml`, review CI output (`flutter analyze`, `flutter test`, web build, debug APK), fix any CI issues if reported, and then plan Phase 2 (Customer Kiosk + Live Queue & ETA Engine + Owner Dashboard).
 
 ## Key Invariants (Quick Ref)
-- **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price` inherited by its direct children/leaves. Sibling names unique (case-insensitive).
-- **Price:** `effectivePrice(leaf) = parent.same_price ? parent.common_price : leaf.own_price` (walk up if ancestor inherits, or enforce on direct parent).
+- **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price` inherited by descendants. Sibling names unique (case-insensitive).
+- **Price:** `effectivePrice(leaf) = nearestAncestorWithSamePrice?.commonPrice ?? leaf.ownPrice`.
 - **Duration `[best, worst]` (min):** Fixed → `[dur, dur]`. Dynamic → `[min, max + buffer]`.
 - **Permissions:** Stored ONLY as `(staff_id, leaf_node_id)`. Branch states (`checked` / `unchecked` / `mixed`) are derived.
-- **Presence:** `present = (attendance == 'in') AND (not weekly off-day) AND (shiftStart <= now < shiftEnd)` where blank shift falls back to business hours.
-- **Eligibility:** `present` staff who have `leaf_node_id`, filtered to `preferred_staff_id` if chosen.
-- **ETA Engine:** Token-ordered greedy assignment. Pick eligible staff with smallest `[worstEnd, bestEnd]`. Advance staff availability by `[bestDur, worstDur]`. If no eligible staff → `no_eligible_staff`.
-- **Running Late:** Active service where `now > start_time + worstDur`.
-- **Dashboard Equality:** `present == busy + free`. `waiting`, `active`, `done`, `left` are mutually exclusive statuses (no double-counting).
+- **Admin Auth:** Salted iterated HMAC-SHA256 (`PinHasher`, 10k iterations). Plaintext PIN never persisted. Co-owners can only be added inside authenticated session. No staff logins.
+- **Presence & ETA (Phase 2):** `present = (attendance == 'in') AND (not weekly off-day) AND (shiftStart <= now < shiftEnd)`. Greedy token-ordered assignment by `[worstEnd, bestEnd]`.
 
-## Schema Quick-List (`v1.0`, see [ARCHITECTURE.md](ARCHITECTURE.md))
-| Table | PK | Key Columns / FKs |
-|---|---|---|
-| `businesses` | `id` | `name, location, phone, open_time, close_time, off_days_json, is_live` |
-| `owners` | `id` | `business_id→businesses, name, phone, email, address, pin_hash, is_primary, staff_id→staff?` |
-| `staff` | `id` | `business_id→businesses, name, phone, shift_start?, shift_end?, provides_all, attendance_status` |
-| `service_nodes` | `id` | `business_id→businesses, parent_id→service_nodes?, name, has_children, same_price, common_price, own_price, time_type, duration_min, min_min, max_min, buffer_min, sort_order` |
-| `staff_service_permissions` | `(staff_id, service_node_id)` | Junction strictly to leaf nodes |
-| `queue_customers` | `id` | `business_id, service_date, token_number, token_code, name, service_node_id, preferred_staff_id?, assigned_staff_id?, status, registered_at, started_at, completed_at, left_at` |
-| `daily_counters` | `(business_id, service_date)` | `last_token_number` |
-| `schema_migrations` | `version` | `applied_at, note` |
-
-## Line-Map: `KioskKhata.html` (207 lines)
-| Lines | Contents |
+## Phase 1 Code Map (`lib/` & `test/`)
+| Path | Responsibility |
 |---|---|
-| `1–6` | HTML head, **Google Fonts CDN (offline bug)** |
-| `7–46` | CSS variables (light/dark), layout styles |
-| `48–56` | Constants (`DAYS`, `TEL`), `localStorage['kk']` load/save, `get`/`put` helpers |
-| `57–72` | Tree helpers: `find`, `leaves`, `LV`, `number`, `mk`, `pr`, `tm`, `nodeErr`, `done` |
-| `73–76` | Readiness check `chk()` (includes deprecated face check) |
-| `77–87` | Validation rules `ER` (`biz`, `owner`, `face`, `services`, `node`, `staff`, `sform`, `faces`, `preview`, `live`) |
-| `88–97` | UI builders: `F`, `SG`, `prev`, `allBr`, `FV` (face), `PVS` (preview) |
-| `98–116` | Wizard views `V`: `welcome`, `biz`, `owner`, `face`, `owners`, `services`, `node`, `staff`, `sform`, `sassign`, `faces`, `preview`, `live` |
-| `117–129` | Queue/time engine: `now`, `T`, `HM`, `dur`, `full`, `here`, `act`, `addC`, **`est()`**, `rng`, `rel`, `wt` |
-| `130–150` | Dashboard `DASH()` (counts, staff floor, waiting queue, attendance, reg flow) |
-| `151–153` | Navigation maps `NX`, `BK`, seed helpers `L`, `B`, `link`, `un` |
-| `154–198` | Action handlers `A` (`set`, `wk`, `next`, `back`, `sample`, `sstaff`, `tg`, `scan`, `start`, `done`, `left`, `pres`, `demo`, `reset`) |
-| `199–206` | Step progress index `IDX`, render loop `R()`, click/input/change listeners, 20s tick |
-
-## Open P0 Blockers (see [ERRORS_REMAINING.md](ERRORS_REMAINING.md))
-- `E-001` Face scan still present (deprecated by spec).
-- `E-002` Missing customer name input & `T-001` token formatting.
-- `E-003` Owner PIN plaintext & unverified on go-live (`ER.live`).
+| `pubspec.yaml`, `analysis_options.yaml` | Minimal offline deps (`crypto`, `shared_preferences`, `flutter_lints`) |
+| `.github/workflows/flutter_ci.yml` | Generates missing `android/`/`web/` safely, runs `pub get`, `analyze`, `test`, web release build, debug APK |
+| `lib/main.dart`, `lib/app/app.dart`, `lib/app/routes.dart` | Boot, Material 3 offline theme, `AppScope` (`InheritedNotifier`), named routes |
+| `lib/core/db/app_database.dart` | Abstract `AppDatabase` (`v1.0` contract) + `InMemoryDatabase` |
+| `lib/core/db/local_database.dart` | Cross-platform offline `shared_preferences` JSON table adapter |
+| `lib/core/security/pin_hasher.dart` | Salted iterated HMAC-SHA256 PIN hashing & constant-time verify |
+| `lib/core/validation/validators.dart` | Phone(10), PIN(4-6), email, HH:MM, shift, positive/non-neg ints |
+| `lib/domain/models/models.dart` | `Business`, `Owner`, `Staff`, `ServiceNode`, `StaffServicePermission`, `ReadinessReport`, `DurationRange`, `TriState` |
+| `lib/domain/services/auth_service.dart` | Register primary/co-owner, optional owner-as-staff, PIN login + 5-fail cooldown |
+| `lib/domain/services/business_service.dart` | Store details validation & save |
+| `lib/domain/services/service_tree_service.dart` | Unlimited-depth CRUD, price inheritance, duration ranges, soft-delete subtree |
+| `lib/domain/services/staff_service.dart` | Staff CRUD (no login), leaf-only permission persistence, tri-state calc |
+| `lib/domain/services/readiness_service.dart` | Live blocking errors & amber warnings |
+| `lib/domain/services/app_controller.dart` | App-wide `ChangeNotifier` with in-memory `currentOwnerId` session |
+| `lib/presentation/welcome/welcome_screen.dart` | First-run (`Register` primary) vs returning (`Login` primary) |
+| `lib/presentation/auth/admin_register_screen.dart` | Admin & co-owner registration form |
+| `lib/presentation/auth/admin_login_screen.dart` | Owner selector (if >1) + PIN login |
+| `lib/presentation/setup/setup_hub_screen.dart` | Checklist & live badges, logout |
+| `lib/presentation/setup/business_form_screen.dart` | Store details + hours + off-days chips |
+| `lib/presentation/setup/service_tree_screen.dart` | Breadcrumb drill-down + edit/soft-delete |
+| `lib/presentation/setup/service_node_form_screen.dart` | Branch/leaf form, inherited price, fixed/dynamic time |
+| `lib/presentation/setup/staff_list_screen.dart` | Staff list (`(Owner)` tag), shift, remove |
+| `lib/presentation/setup/staff_form_screen.dart` | Staff create/edit, optional shift, `provides_all` |
+| `lib/presentation/setup/staff_service_link_screen.dart` | Tri-state checkbox tree picker (saves leaf IDs only) |
+| `lib/presentation/setup/co_owners_screen.dart` | List owners + add co-owner |
+| `lib/presentation/setup/setup_preview_screen.dart` | By Staff / By Service views + errors/warnings banner |
+| `test/*_test.dart` (5 files) | `pin_hasher`, `auth_service`, `service_tree_service`, `staff_permissions`, `readiness_service` |
 
 ## Session Memory (Rolling, max 5 bullets)
 - `2026-12-19`: Created `AGENTS.md` + `docs/` suite (8 files) from user spec & `KioskKhata.html` audit.
-- `2026-12-19`: Skipped separate `PROJECT_STATE.md`/`CHAT_MEMORY.md` to avoid duplicate-token overhead; `CACHE.md` covers both.
 - `2026-12-19`: Added **Flutter + Flutter Web** target & **GitHub Actions-only** build/test/install rule (`SC-005`).
-- `2026-12-19`: Added **New-Chat Guard** rule to `AGENTS.md` + copy-paste bootstrap prompt below.
+- `2026-12-19`: Created **Phase 1 spec** ([PHASE_1.md](PHASE_1.md), `SC-006`).
+- `2026-12-19`: Built complete **Phase 1 Flutter app + unit tests + CI workflow** (`SC-007`), using `shared_preferences` JSON table adapter behind `AppDatabase` for zero-WASM CI stability.
+- `2026-12-19`: Milestone reached — stop and start a fresh chat for GitHub push/CI verification and Phase 2 planning.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
 Resume KioskKhata in g:\My Drive\Kiosk.
 Follow AGENTS.md strictly:
-1. Read ONLY docs/CACHE.md first (do NOT read KioskKhata.html or the append-only logs in full).
-2. Read docs/CONTEXT.md, docs/ARCHITECTURE.md, or docs/ERRORS_REMAINING.md only if my task needs them.
-3. Flutter + Flutter Web builds/tests/SDK installs run ONLY in GitHub Actions (never on my laptop).
+1. Read ONLY docs/CACHE.md first (do NOT read KioskKhata.html or append-only logs in full).
+2. Read specific lib/ or docs/ files only as needed.
+3. Flutter + Flutter Web builds, tests, `pub get`, `analyze`, and SDK installs run ONLY in GitHub Actions (never on my laptop).
 4. Log any concept/workflow/DB change in docs/STRUCTURAL_CHANGES.md, docs/UPDATES.md, and refresh docs/CACHE.md.
-5. Warn me and stop when this chat grows large (~15+ heavy turns or after a milestone) so I can open a new chat.
+5. Warn me and stop when this chat grows large (~15+ heavy turns or after a milestone).
 
-Task: <write your next task here>
+Task: Verify Phase 1 GitHub Actions CI (.github/workflows/flutter_ci.yml) — help commit/push if needed, fix any analyze/test/build issues reported by CI, and confirm Phase 1 Definition of Done before starting Phase 2.
 ```

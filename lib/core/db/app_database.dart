@@ -1,0 +1,121 @@
+import '../../domain/models/models.dart';
+
+/// Storage contract aligned 1:1 with canonical schema v1.0 tables.
+/// Allows swapping the underlying engine (e.g. SQLite/Drift) without touching
+/// domain services or UI screens.
+abstract class AppDatabase {
+  Future<Business?> getBusiness();
+  Future<void> saveBusiness(Business business);
+
+  Future<List<Owner>> getOwners();
+  Future<void> saveOwner(Owner owner);
+
+  Future<List<Staff>> getStaff({bool includeInactive = false});
+  Future<void> saveStaff(Staff staff);
+
+  Future<List<ServiceNode>> getServiceNodes({bool includeInactive = false});
+  Future<void> saveServiceNode(ServiceNode node);
+  Future<void> saveServiceNodes(List<ServiceNode> nodes);
+
+  Future<List<StaffServicePermission>> getPermissions({String? staffId});
+  Future<void> replaceStaffPermissions(
+    String staffId,
+    List<StaffServicePermission> permissions,
+  );
+  Future<void> removePermissionsForNodes(Set<String> nodeIds);
+
+  Future<void> clearAll();
+}
+
+/// Pure in-memory implementation used for fast unit/widget tests.
+class InMemoryDatabase implements AppDatabase {
+  Business? _business;
+  final Map<String, Owner> _owners = {};
+  final Map<String, Staff> _staff = {};
+  final Map<String, ServiceNode> _nodes = {};
+  final List<StaffServicePermission> _permissions = [];
+
+  @override
+  Future<Business?> getBusiness() async => _business;
+
+  @override
+  Future<void> saveBusiness(Business business) async {
+    _business = business;
+  }
+
+  @override
+  Future<List<Owner>> getOwners() async =>
+      _owners.values.toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+  @override
+  Future<void> saveOwner(Owner owner) async {
+    _owners[owner.id] = owner;
+  }
+
+  @override
+  Future<List<Staff>> getStaff({bool includeInactive = false}) async {
+    final list = _staff.values
+        .where((s) => includeInactive || s.isActive)
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  @override
+  Future<void> saveStaff(Staff staff) async {
+    _staff[staff.id] = staff;
+  }
+
+  @override
+  Future<List<ServiceNode>> getServiceNodes({bool includeInactive = false}) async {
+    final list = _nodes.values
+        .where((n) => includeInactive || n.isActive)
+        .toList()
+      ..sort((a, b) {
+        final order = a.sortOrder.compareTo(b.sortOrder);
+        return order != 0 ? order : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    return list;
+  }
+
+  @override
+  Future<void> saveServiceNode(ServiceNode node) async {
+    _nodes[node.id] = node;
+  }
+
+  @override
+  Future<void> saveServiceNodes(List<ServiceNode> nodes) async {
+    for (final node in nodes) {
+      _nodes[node.id] = node;
+    }
+  }
+
+  @override
+  Future<List<StaffServicePermission>> getPermissions({String? staffId}) async {
+    if (staffId == null) return List.unmodifiable(_permissions);
+    return _permissions.where((p) => p.staffId == staffId).toList();
+  }
+
+  @override
+  Future<void> replaceStaffPermissions(
+    String staffId,
+    List<StaffServicePermission> permissions,
+  ) async {
+    _permissions.removeWhere((p) => p.staffId == staffId);
+    _permissions.addAll(permissions);
+  }
+
+  @override
+  Future<void> removePermissionsForNodes(Set<String> nodeIds) async {
+    _permissions.removeWhere((p) => nodeIds.contains(p.serviceNodeId));
+  }
+
+  @override
+  Future<void> clearAll() async {
+    _business = null;
+    _owners.clear();
+    _staff.clear();
+    _nodes.clear();
+    _permissions.clear();
+  }
+}
