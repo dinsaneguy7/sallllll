@@ -10,6 +10,8 @@ dependencies:
   flutter:
     sdk: flutter
   crypto: ^3.0.3
+  http: ^1.2.2
+  image_picker: ^1.1.2
   shared_preferences: ^2.3.2
 
 dev_dependencies:

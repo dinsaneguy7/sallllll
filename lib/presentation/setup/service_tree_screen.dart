@@ -4,6 +4,7 @@ import '../../app/app.dart';
 import '../../app/routes.dart';
 import '../../domain/models/models.dart';
 import '../../domain/services/service_tree_service.dart';
+import '../widgets/service_image_thumbnail.dart';
 import 'service_node_form_screen.dart';
 
 class ServiceTreeScreen extends StatefulWidget {
@@ -108,9 +109,19 @@ class _ServiceTreeScreenState extends State<ServiceTreeScreen> {
                               const SizedBox(height: 10),
                           itemBuilder: (context, index) {
                             final node = children[index];
+                            final effectiveImgs =
+                                ServiceTreeService.effectiveImages(
+                              allNodes,
+                              controller.serviceNodeImages,
+                              node,
+                            );
                             return _ServiceNodeTile(
                               node: node,
                               allNodes: allNodes,
+                              thumbnailImage: effectiveImgs.isEmpty
+                                  ? null
+                                  : effectiveImgs.first,
+                              imageCount: effectiveImgs.length,
                               onOpen: node.hasChildren
                                   ? () => setState(() => _pathIds.add(node.id))
                                   : null,
@@ -209,6 +220,8 @@ class _ServiceNodeTile extends StatelessWidget {
   const _ServiceNodeTile({
     required this.node,
     required this.allNodes,
+    this.thumbnailImage,
+    this.imageCount = 0,
     required this.onOpen,
     required this.onEdit,
     required this.onDelete,
@@ -216,6 +229,8 @@ class _ServiceNodeTile extends StatelessWidget {
 
   final ServiceNode node;
   final List<ServiceNode> allNodes;
+  final ServiceNodeImage? thumbnailImage;
+  final int imageCount;
   final VoidCallback? onOpen;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -239,13 +254,25 @@ class _ServiceNodeTile extends StatelessWidget {
           '${inherited ? ' (inherited)' : ''}'
           ' • ${range?.formatLabel() ?? 'No duration'}';
     }
+    if (imageCount > 0) {
+      subtitle = '$subtitle • $imageCount img';
+    }
 
     return Card(
       child: ListTile(
-        leading: Icon(
-          node.hasChildren ? Icons.folder_outlined : Icons.content_cut_outlined,
-          color: Theme.of(context).colorScheme.primary,
-        ),
+        leading: thumbnailImage != null
+            ? ServiceImageThumbnail(
+                image: thumbnailImage,
+                width: 44,
+                height: 44,
+                borderRadius: 8,
+              )
+            : Icon(
+                node.hasChildren
+                    ? Icons.folder_outlined
+                    : Icons.content_cut_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
         title: Text(
           node.name,
           style: const TextStyle(fontWeight: FontWeight.w600),

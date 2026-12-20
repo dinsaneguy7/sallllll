@@ -18,13 +18,12 @@ class LocalDatabase implements AppDatabase {
   static const _kOwners = 'kk_owners';
   static const _kStaff = 'kk_staff';
   static const _kServiceNodes = 'kk_service_nodes';
+  static const _kServiceNodeImages = 'kk_service_node_images';
   static const _kPermissions = 'kk_staff_service_permissions';
 
   static Future<LocalDatabase> open() async {
     final prefs = await SharedPreferences.getInstance();
-    if (!prefs.containsKey(_kSchemaVersion)) {
-      await prefs.setString(_kSchemaVersion, '1.0.0');
-    }
+    await prefs.setString(_kSchemaVersion, '1.1.0');
     return LocalDatabase._(prefs);
   }
 
@@ -135,6 +134,38 @@ class LocalDatabase implements AppDatabase {
   }
 
   @override
+  Future<List<ServiceNodeImage>> getServiceNodeImages({
+    String? serviceNodeId,
+  }) async {
+    final list = _readList(_kServiceNodeImages)
+        .map(ServiceNodeImage.fromJson)
+        .where((i) => serviceNodeId == null || i.serviceNodeId == serviceNodeId)
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return list;
+  }
+
+  @override
+  Future<void> replaceServiceNodeImages(
+    String serviceNodeId,
+    List<ServiceNodeImage> images,
+  ) async {
+    final rows = _readList(_kServiceNodeImages)
+      ..removeWhere((r) => r['service_node_id'] == serviceNodeId);
+    for (final img in images) {
+      rows.add(img.toJson());
+    }
+    await _writeList(_kServiceNodeImages, rows);
+  }
+
+  @override
+  Future<void> removeImagesForNodes(Set<String> nodeIds) async {
+    final rows = _readList(_kServiceNodeImages)
+      ..removeWhere((r) => nodeIds.contains(r['service_node_id']));
+    await _writeList(_kServiceNodeImages, rows);
+  }
+
+  @override
   Future<List<StaffServicePermission>> getPermissions({String? staffId}) async {
     final list = _readList(_kPermissions)
         .map(StaffServicePermission.fromJson)
@@ -169,6 +200,7 @@ class LocalDatabase implements AppDatabase {
     await _prefs.remove(_kOwners);
     await _prefs.remove(_kStaff);
     await _prefs.remove(_kServiceNodes);
+    await _prefs.remove(_kServiceNodeImages);
     await _prefs.remove(_kPermissions);
   }
 }

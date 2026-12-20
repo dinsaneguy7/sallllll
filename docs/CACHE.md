@@ -4,12 +4,13 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 1 Flutter implementation COMPLETE & CI-VERIFIED** (run `50567614857` passed on `main` commit `6a93aa2`).
+- **Phase:** **Phase 1 + Service Visuals (`v1.1` / `SC-008`) implemented** — push to `main` to verify in GitHub Actions CI before Phase 2.
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`).
-- **Schema Version:** `v1.0` (`AppDatabase` contract implemented via `LocalDatabase` using `shared_preferences` JSON tables for Android/Web parity + `InMemoryDatabase` for tests; SQLite/Drift swap deferred to Phase 2+).
+- **Schema Version:** `v1.1` (`AppDatabase` contract implemented via `LocalDatabase` using `shared_preferences` JSON tables for Android/Web parity + `InMemoryDatabase` for tests; SQLite/Drift swap deferred to Phase 2+).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
-- **Codebase Reference:** [structure.md](../structure.md) (Phase 1 structures, classes, methods, paradigms, patterns).
+- **Codebase Reference:** [structure.md](../structure.md) (Phase 1 structures, classes, methods, paradigms, patterns) | [dbschema.md](../dbschema.md) (v1.0 ER diagram, tables, SQLite DDL & keys).
 - **Deferred Scope:** Staff login accounts, Customer kiosk/queue/dashboard (Phase 2+), payments/payroll, billing, receipts, revenue reports, charts, cloud sync.
+- **Errors Status:** **0 open Phase 1 errors.** (`E-001`, `E-003`, `E-006`, `E-007`, `E-008`, `E-013` moved to [ERRORS_FIXED.md](ERRORS_FIXED.md); remaining `E-002`, `E-004`, `E-005`, `E-007b`, `E-009`–`E-012` are Phase 2 queue/kiosk features.)
 - **Next Step (New Chat):** Smoke-test the downloaded CI artifacts (`kioskkhata-web-build`, `kioskkhata-android-debug-apk`) and begin **Phase 2 planning** (Customer Kiosk + Live Queue & ETA Engine + Owner Dashboard).
 
 ## Key Invariants (Quick Ref)
@@ -23,7 +24,7 @@
 ## Phase 1 Code Map (`lib/` & `test/`)
 | Path | Responsibility |
 |---|---|
-| `pubspec.yaml`, `analysis_options.yaml` | Minimal offline deps (`crypto`, `shared_preferences`, `flutter_lints`) |
+| `pubspec.yaml`, `analysis_options.yaml` | Minimal deps (`crypto`, `shared_preferences`, `image_picker`, `http`, `flutter_lints`) |
 | `.github/workflows/flutter_ci.yml` | Generates missing `android/`/`web/` safely, runs `pub get`, `analyze`, `test`, web release build, debug APK |
 | `lib/main.dart`, `lib/app/app.dart`, `lib/app/routes.dart` | Boot, Material 3 offline theme, `AppScope` (`InheritedNotifier`), named routes |
 | `lib/core/db/app_database.dart` | Abstract `AppDatabase` (`v1.0` contract) + `InMemoryDatabase` |

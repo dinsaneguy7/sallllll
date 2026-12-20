@@ -17,6 +17,13 @@ abstract class AppDatabase {
   Future<void> saveServiceNode(ServiceNode node);
   Future<void> saveServiceNodes(List<ServiceNode> nodes);
 
+  Future<List<ServiceNodeImage>> getServiceNodeImages({String? serviceNodeId});
+  Future<void> replaceServiceNodeImages(
+    String serviceNodeId,
+    List<ServiceNodeImage> images,
+  );
+  Future<void> removeImagesForNodes(Set<String> nodeIds);
+
   Future<List<StaffServicePermission>> getPermissions({String? staffId});
   Future<void> replaceStaffPermissions(
     String staffId,
@@ -33,6 +40,7 @@ class InMemoryDatabase implements AppDatabase {
   final Map<String, Owner> _owners = {};
   final Map<String, Staff> _staff = {};
   final Map<String, ServiceNode> _nodes = {};
+  final List<ServiceNodeImage> _images = [];
   final List<StaffServicePermission> _permissions = [];
 
   @override
@@ -91,6 +99,31 @@ class InMemoryDatabase implements AppDatabase {
   }
 
   @override
+  Future<List<ServiceNodeImage>> getServiceNodeImages({
+    String? serviceNodeId,
+  }) async {
+    final list = _images
+        .where((i) => serviceNodeId == null || i.serviceNodeId == serviceNodeId)
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return list;
+  }
+
+  @override
+  Future<void> replaceServiceNodeImages(
+    String serviceNodeId,
+    List<ServiceNodeImage> images,
+  ) async {
+    _images.removeWhere((i) => i.serviceNodeId == serviceNodeId);
+    _images.addAll(images);
+  }
+
+  @override
+  Future<void> removeImagesForNodes(Set<String> nodeIds) async {
+    _images.removeWhere((i) => nodeIds.contains(i.serviceNodeId));
+  }
+
+  @override
   Future<List<StaffServicePermission>> getPermissions({String? staffId}) async {
     if (staffId == null) return List.unmodifiable(_permissions);
     return _permissions.where((p) => p.staffId == staffId).toList();
@@ -116,6 +149,7 @@ class InMemoryDatabase implements AppDatabase {
     _owners.clear();
     _staff.clear();
     _nodes.clear();
+    _images.clear();
     _permissions.clear();
   }
 }

@@ -101,11 +101,102 @@ void main() {
           createdAt: '2026-12-19T00:00:00Z',
         ),
       ]);
+      await db.replaceServiceNodeImages(leaf.id, [
+        ServiceNodeImage(
+          id: 'img_1',
+          serviceNodeId: leaf.id,
+          sourceType: ImageSourceType.upload,
+          cachedBase64: 'AAAA',
+          cacheStatus: ImageCacheStatus.cached,
+          mimeType: 'image/jpeg',
+          sortOrder: 0,
+          createdAt: '2026-12-20T00:00:00Z',
+        ),
+      ]);
 
       await tree.softDeleteSubtree(branch.id);
 
       expect(await db.getServiceNodes(), isEmpty);
       expect(await db.getPermissions(staffId: 'stf_1'), isEmpty);
+      expect(await db.getServiceNodeImages(), isEmpty);
+    });
+
+    test('inherits visuals from nearest ancestor with sameVisuals=true', () async {
+      final root = await tree.saveNode(
+        businessId: 'biz_1',
+        parentId: null,
+        name: 'Hair',
+        hasChildren: true,
+        samePrice: false,
+        sameVisuals: true,
+      );
+      final sub = await tree.saveNode(
+        businessId: 'biz_1',
+        parentId: root.id,
+        name: 'Men',
+        hasChildren: true,
+        samePrice: false,
+      );
+      final leaf = await tree.saveNode(
+        businessId: 'biz_1',
+        parentId: sub.id,
+        name: 'Fade',
+        hasChildren: false,
+        samePrice: false,
+        ownPrice: 350,
+        timeType: ServiceTimeType.fixed,
+        durationMin: 25,
+      );
+      final ownBranch = await tree.saveNode(
+        businessId: 'biz_1',
+        parentId: null,
+        name: 'Nails',
+        hasChildren: true,
+        samePrice: false,
+        sameVisuals: false,
+      );
+      final ownLeaf = await tree.saveNode(
+        businessId: 'biz_1',
+        parentId: ownBranch.id,
+        name: 'Manicure',
+        hasChildren: false,
+        samePrice: false,
+        ownPrice: 400,
+        timeType: ServiceTimeType.fixed,
+        durationMin: 30,
+      );
+
+      final rootImg = ServiceNodeImage(
+        id: 'img_root',
+        serviceNodeId: root.id,
+        sourceType: ImageSourceType.upload,
+        cachedBase64: 'Uk9PVA==',
+        cacheStatus: ImageCacheStatus.cached,
+        mimeType: 'image/png',
+        sortOrder: 0,
+        createdAt: '2026-12-20T00:00:00Z',
+      );
+      final ownImg = ServiceNodeImage(
+        id: 'img_own',
+        serviceNodeId: ownLeaf.id,
+        sourceType: ImageSourceType.url,
+        sourceUrl: 'https://example.com/nail.jpg',
+        cachedBase64: 'TkFJTA==',
+        cacheStatus: ImageCacheStatus.cached,
+        mimeType: 'image/jpeg',
+        sortOrder: 0,
+        createdAt: '2026-12-20T00:00:00Z',
+      );
+      await db.replaceServiceNodeImages(root.id, [rootImg]);
+      await db.replaceServiceNodeImages(ownLeaf.id, [ownImg]);
+
+      final nodes = await db.getServiceNodes();
+      final images = await db.getServiceNodeImages();
+
+      expect(ServiceTreeService.inheritedVisualsAncestor(nodes, leaf.parentId)?.id, root.id);
+      expect(ServiceTreeService.effectiveImages(nodes, images, leaf).map((e) => e.id), ['img_root']);
+      expect(ServiceTreeService.inheritedVisualsAncestor(nodes, ownLeaf.parentId), isNull);
+      expect(ServiceTreeService.effectiveImages(nodes, images, ownLeaf).map((e) => e.id), ['img_own']);
     });
   });
 }

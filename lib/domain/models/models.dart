@@ -258,6 +258,97 @@ class Staff {
 
 enum ServiceTimeType { fixed, dynamicRange }
 
+enum ImageSourceType { upload, url }
+
+enum ImageCacheStatus { cached, pendingCache, failed }
+
+class ServiceNodeImage {
+  const ServiceNodeImage({
+    required this.id,
+    required this.serviceNodeId,
+    required this.sourceType,
+    this.sourceUrl,
+    this.cachedBase64,
+    required this.cacheStatus,
+    this.mimeType,
+    this.sortOrder = 0,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String serviceNodeId;
+  final ImageSourceType sourceType;
+  final String? sourceUrl;
+  final String? cachedBase64;
+  final ImageCacheStatus cacheStatus;
+  final String? mimeType;
+  final int sortOrder;
+  final String createdAt;
+
+  bool get isOfflineReady =>
+      cacheStatus == ImageCacheStatus.cached &&
+      cachedBase64 != null &&
+      cachedBase64!.isNotEmpty;
+
+  ServiceNodeImage copyWith({
+    String? serviceNodeId,
+    String? cachedBase64,
+    ImageCacheStatus? cacheStatus,
+    String? mimeType,
+    int? sortOrder,
+  }) {
+    return ServiceNodeImage(
+      id: id,
+      serviceNodeId: serviceNodeId ?? this.serviceNodeId,
+      sourceType: sourceType,
+      sourceUrl: sourceUrl,
+      cachedBase64: cachedBase64 ?? this.cachedBase64,
+      cacheStatus: cacheStatus ?? this.cacheStatus,
+      mimeType: mimeType ?? this.mimeType,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'service_node_id': serviceNodeId,
+        'source_type': sourceType == ImageSourceType.upload ? 'upload' : 'url',
+        'source_url': sourceUrl,
+        'cached_base64': cachedBase64,
+        'cache_status': switch (cacheStatus) {
+          ImageCacheStatus.cached => 'cached',
+          ImageCacheStatus.pendingCache => 'pending_cache',
+          ImageCacheStatus.failed => 'failed',
+        },
+        'mime_type': mimeType,
+        'sort_order': sortOrder,
+        'created_at': createdAt,
+      };
+
+  factory ServiceNodeImage.fromJson(Map<String, dynamic> map) {
+    final rawSource = map['source_type'] as String? ?? 'upload';
+    final rawStatus = map['cache_status'] as String? ?? 'cached';
+    return ServiceNodeImage(
+      id: map['id'] as String,
+      serviceNodeId: map['service_node_id'] as String,
+      sourceType: rawSource == 'url'
+          ? ImageSourceType.url
+          : ImageSourceType.upload,
+      sourceUrl: map['source_url'] as String?,
+      cachedBase64: map['cached_base64'] as String?,
+      cacheStatus: switch (rawStatus) {
+        'pending_cache' => ImageCacheStatus.pendingCache,
+        'failed' => ImageCacheStatus.failed,
+        _ => ImageCacheStatus.cached,
+      },
+      mimeType: map['mime_type'] as String?,
+      sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+      createdAt: (map['created_at'] as String?) ?? '',
+    );
+  }
+}
+
 class ServiceNode {
   const ServiceNode({
     required this.id,
@@ -266,6 +357,7 @@ class ServiceNode {
     required this.name,
     required this.hasChildren,
     this.samePrice = false,
+    this.sameVisuals = false,
     this.commonPrice,
     this.ownPrice,
     this.timeType,
@@ -283,6 +375,7 @@ class ServiceNode {
   final String name;
   final bool hasChildren;
   final bool samePrice;
+  final bool sameVisuals;
   final int? commonPrice;
   final int? ownPrice;
   final ServiceTimeType? timeType;
@@ -299,6 +392,7 @@ class ServiceNode {
     String? name,
     bool? hasChildren,
     bool? samePrice,
+    bool? sameVisuals,
     int? commonPrice,
     bool clearCommonPrice = false,
     int? ownPrice,
@@ -319,6 +413,7 @@ class ServiceNode {
       name: name ?? this.name,
       hasChildren: hasChildren ?? this.hasChildren,
       samePrice: samePrice ?? this.samePrice,
+      sameVisuals: sameVisuals ?? this.sameVisuals,
       commonPrice:
           clearCommonPrice ? null : (commonPrice ?? this.commonPrice),
       ownPrice: clearOwnPrice ? null : (ownPrice ?? this.ownPrice),
@@ -339,6 +434,7 @@ class ServiceNode {
         'name': name,
         'has_children': hasChildren ? 1 : 0,
         'same_price': samePrice ? 1 : 0,
+        'same_visuals': sameVisuals ? 1 : 0,
         'common_price': commonPrice,
         'own_price': ownPrice,
         'time_type': timeType == null
@@ -364,6 +460,7 @@ class ServiceNode {
       name: map['name'] as String,
       hasChildren: (map['has_children'] as num? ?? 0) == 1,
       samePrice: (map['same_price'] as num? ?? 0) == 1,
+      sameVisuals: (map['same_visuals'] as num? ?? 0) == 1,
       commonPrice: (map['common_price'] as num?)?.toInt(),
       ownPrice: (map['own_price'] as num?)?.toInt(),
       timeType: type,

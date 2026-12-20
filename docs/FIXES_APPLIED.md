@@ -5,4 +5,4 @@
 
 | Date | Fix ID | Error ID | Files Changed | Line Range | Patch Summary |
 |---|---|---|---|---|---|
-| _—_ | _—_ | _—_ | _—_ | _—_ | _No code patches applied yet (documentation phase only)._ |
+| 2026-12-20 | `FIX-001` | `E-001, E-003, E-006, E-007, E-008, E-013` | `lib/core/security/pin_hasher.dart`, `lib/core/validation/validators.dart`, `lib/app/app.dart`, `lib/domain/services/{auth,service_tree,staff,readiness}_service.dart`, `pubspec.yaml` | Verified in Phase 1 Flutter (`6a93aa2`) | Audited Phase 1 Flutter against legacy `ERRORS_REMAINING.md`; confirmed 6 items resolved in Flutter and moved them to `ERRORS_FIXED.md`. Split active-queue delete guard into Phase 2 `E-007b`. |

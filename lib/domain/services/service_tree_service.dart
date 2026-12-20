@@ -82,6 +82,40 @@ class ServiceTreeService {
     return null;
   }
 
+  /// Pure helper: finds the nearest ancestor branch with `sameVisuals == true`.
+  static ServiceNode? inheritedVisualsAncestor(
+    List<ServiceNode> nodes,
+    String? parentId,
+  ) {
+    final byId = {for (final n in nodes) if (n.isActive) n.id: n};
+    var cursorId = parentId;
+    while (cursorId != null) {
+      final node = byId[cursorId];
+      if (node == null) break;
+      if (node.hasChildren && node.sameVisuals) {
+        return node;
+      }
+      cursorId = node.parentId;
+    }
+    return null;
+  }
+
+  /// Pure helper: resolves effective images for a node (mirroring pricing).
+  /// Returns images owned by the nearest `sameVisuals == true` ancestor, else
+  /// the node's own images, sorted by `sortOrder`.
+  static List<ServiceNodeImage> effectiveImages(
+    List<ServiceNode> nodes,
+    List<ServiceNodeImage> allImages,
+    ServiceNode node,
+  ) {
+    final inherited = inheritedVisualsAncestor(nodes, node.parentId);
+    final sourceId = inherited?.id ?? node.id;
+    return allImages
+        .where((i) => i.serviceNodeId == sourceId)
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+
   /// Pure helper: resolves effective price for a leaf.
   static int? effectivePrice(List<ServiceNode> nodes, ServiceNode node) {
     final inherited = inheritedPriceAncestor(nodes, node.parentId);
@@ -124,6 +158,7 @@ class ServiceTreeService {
     required String name,
     required bool hasChildren,
     required bool samePrice,
+    bool sameVisuals = false,
     int? commonPrice,
     int? ownPrice,
     ServiceTimeType? timeType,
@@ -159,6 +194,7 @@ class ServiceTreeService {
     }
 
     final inherited = inheritedPriceAncestor(activeNodes, parentId);
+    final inheritedVisuals = inheritedVisualsAncestor(activeNodes, parentId);
 
     if (hasChildren) {
       if (samePrice && (commonPrice == null || commonPrice <= 0)) {
@@ -202,6 +238,7 @@ class ServiceTreeService {
       name: name.trim(),
       hasChildren: hasChildren,
       samePrice: hasChildren ? samePrice : false,
+      sameVisuals: hasChildren && inheritedVisuals == null ? sameVisuals : false,
       commonPrice: hasChildren && samePrice ? commonPrice : null,
       ownPrice: !hasChildren && inherited == null ? ownPrice : null,
       timeType: hasChildren ? null : timeType,
@@ -243,5 +280,6 @@ class ServiceTreeService {
     if (toDelete.isEmpty) return;
     await _db.saveServiceNodes(toDelete);
     await _db.removePermissionsForNodes(deleteIds);
+    await _db.removeImagesForNodes(deleteIds);
   }
 }

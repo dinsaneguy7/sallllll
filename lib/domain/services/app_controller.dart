@@ -4,6 +4,7 @@ import '../../core/db/app_database.dart';
 import '../models/models.dart';
 import 'auth_service.dart';
 import 'business_service.dart';
+import 'image_cache_service.dart';
 import 'readiness_service.dart';
 import 'service_tree_service.dart';
 import 'staff_service.dart';
@@ -16,19 +17,22 @@ class AppController extends ChangeNotifier {
       : authService = AuthService(db),
         businessService = BusinessService(db),
         treeService = ServiceTreeService(db),
-        staffService = StaffService(db);
+        staffService = StaffService(db),
+        imageCacheService = ImageCacheService();
 
   final AppDatabase db;
   final AuthService authService;
   final BusinessService businessService;
   final ServiceTreeService treeService;
   final StaffService staffService;
+  final ImageCacheService imageCacheService;
 
   String _pendingBusinessId = 'biz_default';
   Business? business;
   List<Owner> owners = [];
   List<Staff> staffList = [];
   List<ServiceNode> serviceNodes = [];
+  List<ServiceNodeImage> serviceNodeImages = [];
   List<StaffServicePermission> permissions = [];
   String? currentOwnerId;
 
@@ -69,6 +73,7 @@ class AppController extends ChangeNotifier {
     owners = await db.getOwners();
     staffList = await db.getStaff();
     serviceNodes = await db.getServiceNodes();
+    serviceNodeImages = await db.getServiceNodeImages();
     permissions = await db.getPermissions();
     notifyListeners();
   }
@@ -143,6 +148,7 @@ class AppController extends ChangeNotifier {
     required String name,
     required bool hasChildren,
     required bool samePrice,
+    bool sameVisuals = false,
     int? commonPrice,
     int? ownPrice,
     ServiceTimeType? timeType,
@@ -150,6 +156,7 @@ class AppController extends ChangeNotifier {
     int? minMin,
     int? maxMin,
     int bufferMin = 0,
+    List<ServiceNodeImage>? images,
   }) async {
     final saved = await treeService.saveNode(
       existingId: existingId,
@@ -158,6 +165,7 @@ class AppController extends ChangeNotifier {
       name: name,
       hasChildren: hasChildren,
       samePrice: samePrice,
+      sameVisuals: sameVisuals,
       commonPrice: commonPrice,
       ownPrice: ownPrice,
       timeType: timeType,
@@ -166,8 +174,27 @@ class AppController extends ChangeNotifier {
       maxMin: maxMin,
       bufferMin: bufferMin,
     );
+    if (images != null) {
+      final normalized = [
+        for (var i = 0; i < images.length; i++)
+          images[i].copyWith(serviceNodeId: saved.id, sortOrder: i),
+      ];
+      await db.replaceServiceNodeImages(saved.id, normalized);
+    }
     await refresh();
     return saved;
+  }
+
+  Future<void> replaceServiceNodeImages(
+    String nodeId,
+    List<ServiceNodeImage> images,
+  ) async {
+    final normalized = [
+      for (var i = 0; i < images.length; i++)
+        images[i].copyWith(serviceNodeId: nodeId, sortOrder: i),
+    ];
+    await db.replaceServiceNodeImages(nodeId, normalized);
+    await refresh();
   }
 
   Future<void> deleteServiceSubtree(String nodeId) async {
