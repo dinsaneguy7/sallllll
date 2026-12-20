@@ -278,6 +278,20 @@ class ServiceTreeService {
     }
 
     if (toDelete.isEmpty) return;
+
+    // E-007b: block deleting a service node currently used by waiting/active queue rows.
+    final queue = await _db.getQueueCustomers();
+    final inUse = queue.any(
+      (c) =>
+          (c.status == QueueStatus.waiting || c.status == QueueStatus.active) &&
+          deleteIds.contains(c.serviceNodeId),
+    );
+    if (inUse) {
+      throw ServiceTreeException(
+        'Cannot delete: an active or waiting customer is using this service.',
+      );
+    }
+
     await _db.saveServiceNodes(toDelete);
     await _db.removePermissionsForNodes(deleteIds);
     await _db.removeImagesForNodes(deleteIds);

@@ -531,3 +531,234 @@ class DurationRange {
     return '$bestMin–$worstMin min';
   }
 }
+
+enum QueueStatus { waiting, active, done, left }
+
+extension QueueStatusCodec on QueueStatus {
+  String get dbValue => switch (this) {
+        QueueStatus.waiting => 'waiting',
+        QueueStatus.active => 'active',
+        QueueStatus.done => 'done',
+        QueueStatus.left => 'left',
+      };
+
+  static QueueStatus fromDb(String? raw) => switch (raw) {
+        'active' => QueueStatus.active,
+        'done' => QueueStatus.done,
+        'left' => QueueStatus.left,
+        _ => QueueStatus.waiting,
+      };
+}
+
+class DailyCounter {
+  const DailyCounter({
+    required this.businessId,
+    required this.serviceDate,
+    required this.lastTokenNumber,
+  });
+
+  final String businessId;
+  final String serviceDate;
+  final int lastTokenNumber;
+
+  Map<String, dynamic> toJson() => {
+        'business_id': businessId,
+        'service_date': serviceDate,
+        'last_token_number': lastTokenNumber,
+      };
+
+  factory DailyCounter.fromJson(Map<String, dynamic> map) => DailyCounter(
+        businessId: map['business_id'] as String,
+        serviceDate: map['service_date'] as String,
+        lastTokenNumber: (map['last_token_number'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class QueueCustomer {
+  const QueueCustomer({
+    required this.id,
+    required this.businessId,
+    required this.serviceDate,
+    required this.tokenNumber,
+    required this.tokenCode,
+    required this.name,
+    required this.serviceNodeId,
+    this.preferredStaffId,
+    this.assignedStaffId,
+    this.status = QueueStatus.waiting,
+    required this.registeredAt,
+    this.startedAt,
+    this.completedAt,
+    this.leftAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String businessId;
+  final String serviceDate;
+  final int tokenNumber;
+  final String tokenCode;
+  final String name;
+  final String serviceNodeId;
+  final String? preferredStaffId;
+  final String? assignedStaffId;
+  final QueueStatus status;
+  final String registeredAt;
+  final String? startedAt;
+  final String? completedAt;
+  final String? leftAt;
+  final String updatedAt;
+
+  QueueCustomer copyWith({
+    String? name,
+    String? serviceNodeId,
+    String? preferredStaffId,
+    bool clearPreferredStaff = false,
+    String? assignedStaffId,
+    bool clearAssignedStaff = false,
+    QueueStatus? status,
+    String? startedAt,
+    String? completedAt,
+    String? leftAt,
+    String? updatedAt,
+  }) {
+    return QueueCustomer(
+      id: id,
+      businessId: businessId,
+      serviceDate: serviceDate,
+      tokenNumber: tokenNumber,
+      tokenCode: tokenCode,
+      name: name ?? this.name,
+      serviceNodeId: serviceNodeId ?? this.serviceNodeId,
+      preferredStaffId: clearPreferredStaff
+          ? null
+          : (preferredStaffId ?? this.preferredStaffId),
+      assignedStaffId: clearAssignedStaff
+          ? null
+          : (assignedStaffId ?? this.assignedStaffId),
+      status: status ?? this.status,
+      registeredAt: registeredAt,
+      startedAt: startedAt ?? this.startedAt,
+      completedAt: completedAt ?? this.completedAt,
+      leftAt: leftAt ?? this.leftAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'business_id': businessId,
+        'service_date': serviceDate,
+        'token_number': tokenNumber,
+        'token_code': tokenCode,
+        'name': name,
+        'service_node_id': serviceNodeId,
+        'preferred_staff_id': preferredStaffId,
+        'assigned_staff_id': assignedStaffId,
+        'status': status.dbValue,
+        'registered_at': registeredAt,
+        'started_at': startedAt,
+        'completed_at': completedAt,
+        'left_at': leftAt,
+        'updated_at': updatedAt,
+      };
+
+  factory QueueCustomer.fromJson(Map<String, dynamic> map) => QueueCustomer(
+        id: map['id'] as String,
+        businessId: map['business_id'] as String,
+        serviceDate: map['service_date'] as String,
+        tokenNumber: (map['token_number'] as num?)?.toInt() ?? 1,
+        tokenCode: map['token_code'] as String,
+        name: map['name'] as String,
+        serviceNodeId: map['service_node_id'] as String,
+        preferredStaffId: map['preferred_staff_id'] as String?,
+        assignedStaffId: map['assigned_staff_id'] as String?,
+        status: QueueStatusCodec.fromDb(map['status'] as String?),
+        registeredAt: map['registered_at'] as String,
+        startedAt: map['started_at'] as String?,
+        completedAt: map['completed_at'] as String?,
+        leftAt: map['left_at'] as String?,
+        updatedAt: map['updated_at'] as String,
+      );
+}
+
+enum QueueEtaStatus { estimated, noEligibleStaff }
+
+class QueueEstimate {
+  const QueueEstimate({
+    required this.status,
+    this.staffId,
+    this.bestAt,
+    this.worstAt,
+    this.queuePosition = 0,
+    this.canStart = false,
+    this.isRunningLate = false,
+    required this.statusBadge,
+  });
+
+  final QueueEtaStatus status;
+  final String? staffId;
+  final DateTime? bestAt;
+  final DateTime? worstAt;
+  final int queuePosition;
+  final bool canStart;
+  final bool isRunningLate;
+  final String statusBadge;
+}
+
+class QueueSnapshot {
+  const QueueSnapshot({
+    required this.serviceDate,
+    required this.todayCustomers,
+    required this.estimates,
+    required this.presentStaff,
+    required this.busyStaffIds,
+    required this.activeCount,
+    required this.waitingCount,
+    required this.doneCount,
+    required this.leftCount,
+    this.nextCustomer,
+  });
+
+  final String serviceDate;
+  final List<QueueCustomer> todayCustomers;
+  final Map<String, QueueEstimate> estimates;
+  final List<Staff> presentStaff;
+  final Set<String> busyStaffIds;
+  final int activeCount;
+  final int waitingCount;
+  final int doneCount;
+  final int leftCount;
+  final QueueCustomer? nextCustomer;
+
+  List<QueueCustomer> get activeCustomers => todayCustomers
+      .where((c) => c.status == QueueStatus.active)
+      .toList()
+    ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+  List<QueueCustomer> get waitingCustomers => todayCustomers
+      .where((c) => c.status == QueueStatus.waiting)
+      .toList()
+    ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+  QueueCustomer? activeForStaff(String staffId) {
+    for (final c in todayCustomers) {
+      if (c.status == QueueStatus.active && c.assignedStaffId == staffId) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  QueueCustomer? firstWaitingForStaff(String staffId) {
+    for (final c in waitingCustomers) {
+      final est = estimates[c.id];
+      if (est != null &&
+          est.status == QueueEtaStatus.estimated &&
+          est.staffId == staffId) {
+        return c;
+      }
+    }
+    return null;
+  }
+}

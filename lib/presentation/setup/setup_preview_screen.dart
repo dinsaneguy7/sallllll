@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../app/app.dart';
 import '../../app/routes.dart';
+import '../../domain/services/app_controller.dart';
+import '../../domain/services/auth_service.dart';
+import '../../domain/services/queue_engine.dart';
 import '../../domain/services/service_tree_service.dart';
 import '../../domain/services/staff_service.dart';
 
@@ -14,6 +17,121 @@ class SetupPreviewScreen extends StatefulWidget {
 
 class _SetupPreviewScreenState extends State<SetupPreviewScreen> {
   int _tabIndex = 0; // 0 = By Staff, 1 = By Service
+
+  Future<void> _promptGoLive(BuildContext context, AppController controller) async {
+    final owners = controller.owners;
+    if (owners.isEmpty) return;
+
+    var selectedOwnerId = controller.currentOwnerId ?? owners.first.id;
+    final pinController = TextEditingController();
+    String? errorText;
+    var submitting = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: !submitting,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Confirm PIN to Go Live'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Enter an owner PIN to activate the live queue dashboard and customer kiosk.',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF52605A)),
+                  ),
+                  const SizedBox(height: 14),
+                  if (owners.length > 1) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedOwnerId,
+                      decoration: const InputDecoration(labelText: 'Admin Account'),
+                      items: owners
+                          .map(
+                            (o) => DropdownMenuItem<String>(
+                              value: o.id,
+                              child: Text(o.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: submitting
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setDialogState(() => selectedOwnerId = val);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    controller: pinController,
+                    keyboardType: TextInputType.number,
+                    obscureText: true,
+                    maxLength: 6,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'Owner PIN (4–6 digits)',
+                      errorText: errorText,
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            submitting = true;
+                            errorText = null;
+                          });
+                          try {
+                            await controller.goLive(
+                              ownerId: selectedOwnerId,
+                              pin: pinController.text,
+                            );
+                            if (dialogContext.mounted) {
+                              Navigator.of(dialogContext).pop(true);
+                            }
+                          } on AuthException catch (e) {
+                            setDialogState(() {
+                              errorText = e.message;
+                              submitting = false;
+                            });
+                          } on QueueException catch (e) {
+                            setDialogState(() {
+                              errorText = e.message;
+                              submitting = false;
+                            });
+                          }
+                        },
+                  child: const Text('Go Live'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    pinController.dispose();
+    if (confirmed == true && context.mounted) {
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.dashboard,
+        (_) => false,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +163,9 @@ class _SetupPreviewScreenState extends State<SetupPreviewScreen> {
                       children: [
                         Text(
                           report.isReady
-                              ? 'Setup Complete — Ready for Phase 2'
+                              ? (controller.isLive
+                                  ? 'Store is Live'
+                                  : 'Setup Complete — Ready to Go Live')
                               : 'Blocking Errors Found (${report.errors.length})',
                           style: TextStyle(
                             fontSize: 16,
@@ -231,6 +351,31 @@ class _SetupPreviewScreenState extends State<SetupPreviewScreen> {
                     );
                   }),
                 const SizedBox(height: 16),
+                if (report.isReady) ...[
+                  if (controller.isLive)
+                    FilledButton.icon(
+                      onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                        context,
+                        AppRoutes.dashboard,
+                        (_) => false,
+                      ),
+                      icon: const Icon(Icons.dashboard_rounded),
+                      label: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text('Open Owner Dashboard'),
+                      ),
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: () => _promptGoLive(context, controller),
+                      icon: const Icon(Icons.rocket_launch_rounded),
+                      label: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text('Go Live (PIN Required)'),
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                ],
                 OutlinedButton(
                   onPressed: () => Navigator.pushNamedAndRemoveUntil(
                     context,

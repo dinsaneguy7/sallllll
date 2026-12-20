@@ -118,16 +118,44 @@ class SetupHubScreen extends StatelessWidget {
                   icon: Icons.fact_check_rounded,
                   title: 'Setup Preview & Readiness',
                   subtitle: report.isReady
-                      ? (report.warnings.isEmpty
-                          ? 'All checks passed — ready for Phase 2'
-                          : 'Ready with ${report.warnings.length} warning(s)')
+                      ? (controller.isLive
+                          ? 'Store is live — open dashboard or review setup'
+                          : (report.warnings.isEmpty
+                              ? 'All checks passed — ready to Go Live'
+                              : 'Ready with ${report.warnings.length} warning(s)'))
                       : '${report.errors.length} error(s), ${report.warnings.length} warning(s)',
-                  badgeText: report.isReady ? 'Ready' : 'Action Needed',
+                  badgeText: controller.isLive
+                      ? 'Live'
+                      : (report.isReady ? 'Ready' : 'Action Needed'),
                   badgeColor: report.isReady
                       ? const Color(0xFF0F766E)
                       : const Color(0xFFB42318),
                   onTap: () => Navigator.pushNamed(context, AppRoutes.preview),
                 ),
+                if (controller.isLive) ...[
+                  const SizedBox(height: 12),
+                  _HubTile(
+                    icon: Icons.dashboard_rounded,
+                    title: 'Owner Dashboard',
+                    subtitle: 'Live queue monitor & staff status grid',
+                    badgeText: 'Open',
+                    badgeColor: const Color(0xFF0F766E),
+                    onTap: () => Navigator.pushNamedAndRemoveUntil(
+                      context,
+                      AppRoutes.dashboard,
+                      (_) => false,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _HubTile(
+                    icon: Icons.touch_app_rounded,
+                    title: 'Customer Kiosk',
+                    subtitle: 'Self-service walk-in token & change service',
+                    badgeText: 'Kiosk',
+                    badgeColor: const Color(0xFF0F766E),
+                    onTap: () => Navigator.pushNamed(context, AppRoutes.kiosk),
+                  ),
+                ],
               ],
             ),
           ),

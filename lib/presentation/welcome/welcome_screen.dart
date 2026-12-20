@@ -88,6 +88,18 @@ class WelcomeScreen extends StatelessWidget {
                             child: Text('Login'),
                           ),
                         ),
+                        if (controller.isLive) ...[
+                          const SizedBox(height: 12),
+                          FilledButton.tonalIcon(
+                            onPressed: () =>
+                                Navigator.pushNamed(context, AppRoutes.kiosk),
+                            icon: const Icon(Icons.touch_app_rounded),
+                            label: const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Text('Customer Kiosk'),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         OutlinedButton(
                           onPressed: () {

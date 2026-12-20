@@ -1,0 +1,265 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kioskkhata/core/db/app_database.dart';
+import 'package:kioskkhata/domain/models/models.dart';
+import 'package:kioskkhata/domain/services/app_controller.dart';
+import 'package:kioskkhata/domain/services/auth_service.dart';
+import 'package:kioskkhata/domain/services/queue_engine.dart';
+import 'package:kioskkhata/domain/services/service_tree_service.dart';
+import 'package:kioskkhata/domain/services/staff_service.dart';
+
+void main() {
+  late InMemoryDatabase db;
+  late AppController controller;
+  late DateTime monday10am;
+
+  setUp(() async {
+    db = InMemoryDatabase();
+    controller = await AppController.initialize(db);
+    // 2026-12-21 is a Monday.
+    monday10am = DateTime(2026, 12, 21, 10, 0);
+
+    await controller.registerOwner(
+      name: 'Owner One',
+      phone: '9800000001',
+      address: 'Main Road',
+      pin: '1234',
+      confirmPin: '1234',
+      servesCustomers: false,
+    );
+    await controller.saveBusiness(
+      name: 'Test Salon',
+      location: 'Kathmandu',
+      phone: '9800000002',
+      openTime: '09:00',
+      closeTime: '20:00',
+      offDays: const ['Sat'],
+    );
+  });
+
+  test('E-005: isStaffPresent handles weekly off-days and overnight shifts', () {
+    final biz = controller.business!;
+    final regular = Staff(
+      id: 's1',
+      businessId: biz.id,
+      name: 'Regular',
+      phone: '9800000010',
+      providesAll: true,
+      attendanceStatus: 'in',
+      createdAt: '',
+      updatedAt: '',
+    );
+    final night = Staff(
+      id: 's2',
+      businessId: biz.id,
+      name: 'Night',
+      phone: '9800000011',
+      shiftStart: '22:00',
+      shiftEnd: '06:00',
+      providesAll: true,
+      attendanceStatus: 'in',
+      createdAt: '',
+      updatedAt: '',
+    );
+
+    // Saturday is weekly off-day.
+    final saturday10am = DateTime(2026, 12, 26, 10, 0);
+    expect(QueueEngine.isStaffPresent(regular, monday10am, biz), isTrue);
+    expect(QueueEngine.isStaffPresent(regular, saturday10am, biz), isFalse);
+
+    // Overnight shift checks.
+    final mon23pm = DateTime(2026, 12, 21, 23, 0);
+    final tue02am = DateTime(2026, 12, 22, 2, 0);
+    final tue12pm = DateTime(2026, 12, 22, 12, 0);
+    expect(QueueEngine.isStaffPresent(night, mon23pm, biz), isTrue);
+    expect(QueueEngine.isStaffPresent(night, tue02am, biz), isTrue);
+    expect(QueueEngine.isStaffPresent(night, tue12pm, biz), isFalse);
+  });
+
+  test('E-002 & E-009: requires customer name, formats T-XXX, resets by date',
+      () async {
+    final leaf = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Haircut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 300,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+
+    await expectLater(
+      () => controller.registerCustomer(
+        name: '   ',
+        serviceNodeId: leaf.id,
+        now: monday10am,
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    final c1 = await controller.registerCustomer(
+      name: 'Aarav',
+      serviceNodeId: leaf.id,
+      now: monday10am,
+    );
+    final c2 = await controller.registerCustomer(
+      name: 'Bina',
+      serviceNodeId: leaf.id,
+      now: monday10am.add(const Duration(minutes: 1)),
+    );
+    expect(c1.tokenCode, 'T-001');
+    expect(c2.tokenCode, 'T-002');
+
+    // Next day resets token numbering to T-001.
+    final tuesday10am = monday10am.add(const Duration(days: 1));
+    final c3 = await controller.registerCustomer(
+      name: 'Charan',
+      serviceNodeId: leaf.id,
+      now: tuesday10am,
+    );
+    expect(c3.tokenCode, 'T-001');
+    expect(controller.queueSnapshot(monday10am).waitingCount, 2);
+    expect(controller.queueSnapshot(tuesday10am).waitingCount, 1);
+  });
+
+  test('E-004, E-010, E-011: changeService, positions/badges, start guard & greedy ETA',
+      () async {
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Cut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 200,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+    final shave = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Shave',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 150,
+      timeType: ServiceTimeType.dynamicRange,
+      minMin: 10,
+      maxMin: 15,
+      bufferMin: 5,
+    );
+
+    final stfCutOnly = await controller.saveStaff(
+      name: 'Sita',
+      phone: '9800000020',
+      providesAll: false,
+    );
+    await controller.saveStaffLeafPermissions(
+      staffId: stfCutOnly.id,
+      selectedLeafIds: {cut.id},
+    );
+
+    final c1 = await controller.registerCustomer(
+      name: 'Ramesh',
+      serviceNodeId: cut.id,
+      preferredStaffId: stfCutOnly.id,
+      now: monday10am,
+    );
+    final c2 = await controller.registerCustomer(
+      name: 'Suman',
+      serviceNodeId: cut.id,
+      preferredStaffId: stfCutOnly.id,
+      now: monday10am.add(const Duration(minutes: 1)),
+    );
+
+    final snap = controller.queueSnapshot(monday10am);
+    expect(snap.estimates[c1.id]?.queuePosition, 1);
+    expect(snap.estimates[c1.id]?.canStart, isTrue);
+    expect(snap.estimates[c1.id]?.statusBadge, 'Ready now');
+    expect(snap.estimates[c2.id]?.queuePosition, 2);
+    expect(snap.estimates[c2.id]?.canStart, isFalse);
+    expect(snap.estimates[c2.id]?.statusBadge, 'Waiting');
+
+    // E-011: cannot start c2 ahead of c1 for the same staff.
+    await expectLater(
+      () => controller.startCustomer(customerId: c2.id, now: monday10am),
+      throwsA(isA<QueueException>()),
+    );
+
+    // E-004: changing c2 to Shave clears preferredStaffId (Sita only does Cut).
+    final changed = await controller.changeCustomerService(
+      customerId: c2.id,
+      newServiceNodeId: shave.id,
+      now: monday10am,
+    );
+    expect(changed.preferredStaffId, isNull);
+    final snapAfterChange = controller.queueSnapshot(monday10am);
+    expect(
+      snapAfterChange.estimates[c2.id]?.statusBadge,
+      'No eligible staff',
+    );
+  });
+
+  test('E-007b: blocks deleting service or staff referenced by waiting/active queue',
+      () async {
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Cut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 250,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 15,
+    );
+    final staff = await controller.saveStaff(
+      name: 'Hari',
+      phone: '9800000030',
+      providesAll: true,
+    );
+    final c1 = await controller.registerCustomer(
+      name: 'Kiran',
+      serviceNodeId: cut.id,
+      preferredStaffId: staff.id,
+      now: monday10am,
+    );
+
+    await expectLater(
+      () => controller.deleteServiceSubtree(cut.id),
+      throwsA(isA<ServiceTreeException>()),
+    );
+    await expectLater(
+      () => controller.deactivateStaff(staff.id),
+      throwsA(isA<StaffException>()),
+    );
+
+    await controller.markCustomerLeft(customerId: c1.id, now: monday10am);
+    await controller.deleteServiceSubtree(cut.id);
+    await controller.deactivateStaff(staff.id);
+  });
+
+  test('Go Live PIN gate blocks invalid PIN and activates isLive on valid PIN',
+      () async {
+    final ownerId = controller.owners.first.id;
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Cut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 200,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 15,
+    );
+    await controller.saveStaff(
+      name: 'Maya',
+      phone: '9800000040',
+      providesAll: true,
+    );
+    expect(cut.isLeaf, isTrue);
+    expect(controller.readiness.isReady, isTrue);
+
+    await expectLater(
+      () => controller.goLive(ownerId: ownerId, pin: '9999'),
+      throwsA(isA<AuthException>()),
+    );
+    expect(controller.isLive, isFalse);
+
+    final liveBiz = await controller.goLive(ownerId: ownerId, pin: '1234');
+    expect(liveBiz.isLive, isTrue);
+    expect(controller.isLive, isTrue);
+  });
+}

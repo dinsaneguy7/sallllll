@@ -5,20 +5,22 @@ import '../models/models.dart';
 import 'auth_service.dart';
 import 'business_service.dart';
 import 'image_cache_service.dart';
+import 'queue_engine.dart';
 import 'readiness_service.dart';
 import 'service_tree_service.dart';
 import 'staff_service.dart';
 
-/// App-wide state controller for Phase 1.
-/// Keeps session strictly in-memory (`currentOwnerId`) and derives all counts
-/// and readiness checks directly from live records.
+/// App-wide state controller for Phase 1 & Phase 2.
+/// Keeps session strictly in-memory (`currentOwnerId`) and derives all counts,
+/// ETAs, and readiness checks directly from live records.
 class AppController extends ChangeNotifier {
   AppController._(this.db)
       : authService = AuthService(db),
         businessService = BusinessService(db),
         treeService = ServiceTreeService(db),
         staffService = StaffService(db),
-        imageCacheService = ImageCacheService();
+        imageCacheService = ImageCacheService(),
+        queueEngine = QueueEngine(db);
 
   final AppDatabase db;
   final AuthService authService;
@@ -26,6 +28,7 @@ class AppController extends ChangeNotifier {
   final ServiceTreeService treeService;
   final StaffService staffService;
   final ImageCacheService imageCacheService;
+  final QueueEngine queueEngine;
 
   String _pendingBusinessId = 'biz_default';
   Business? business;
@@ -34,6 +37,7 @@ class AppController extends ChangeNotifier {
   List<ServiceNode> serviceNodes = [];
   List<ServiceNodeImage> serviceNodeImages = [];
   List<StaffServicePermission> permissions = [];
+  List<QueueCustomer> queueCustomers = [];
   String? currentOwnerId;
 
   String get businessId => business?.id ?? _pendingBusinessId;
@@ -59,6 +63,17 @@ class AppController extends ChangeNotifier {
         permissions: permissions,
       );
 
+  QueueSnapshot queueSnapshot([DateTime? now]) => QueueEngine.computeSnapshot(
+        business: business,
+        staffList: staffList,
+        nodes: serviceNodes,
+        permissions: permissions,
+        customers: queueCustomers,
+        now: now ?? DateTime.now(),
+      );
+
+  bool get isLive => business?.isLive ?? false;
+
   static Future<AppController> initialize(AppDatabase db) async {
     final controller = AppController._(db);
     await controller.refresh();
@@ -75,6 +90,7 @@ class AppController extends ChangeNotifier {
     serviceNodes = await db.getServiceNodes();
     serviceNodeImages = await db.getServiceNodeImages();
     permissions = await db.getPermissions();
+    queueCustomers = await db.getQueueCustomers();
     notifyListeners();
   }
 
@@ -240,4 +256,112 @@ class AppController extends ChangeNotifier {
   }
 
   bool isOwnerStaff(String staffId) => owners.any((o) => o.staffId == staffId);
+
+  /// Phase 2 Go Live PIN gate: requires zero blocking readiness errors and a
+  /// valid owner PIN before activating `business.isLive`.
+  Future<Business> goLive({
+    required String ownerId,
+    required String pin,
+  }) async {
+    final report = readiness;
+    if (!report.isReady || business == null) {
+      throw QueueException(
+        'Cannot Go Live until all blocking setup errors are fixed.',
+      );
+    }
+    final owner = await authService.login(ownerId: ownerId, pin: pin);
+    currentOwnerId = owner.id;
+    final liveBiz = business!.copyWith(
+      isLive: true,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    await db.saveBusiness(liveBiz);
+    await refresh();
+    return liveBiz;
+  }
+
+  Future<QueueCustomer> registerCustomer({
+    required String name,
+    required String serviceNodeId,
+    String? preferredStaffId,
+    DateTime? now,
+  }) async {
+    final customer = await queueEngine.registerCustomer(
+      businessId: businessId,
+      name: name,
+      serviceNodeId: serviceNodeId,
+      preferredStaffId: preferredStaffId,
+      now: now,
+    );
+    await refresh();
+    return customer;
+  }
+
+  Future<QueueCustomer> changeCustomerService({
+    required String customerId,
+    required String newServiceNodeId,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.changeService(
+      customerId: customerId,
+      newServiceNodeId: newServiceNodeId,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> startCustomer({
+    required String customerId,
+    DateTime? now,
+  }) async {
+    if (business == null) {
+      throw QueueException('Store details must be configured first.');
+    }
+    final updated = await queueEngine.startCustomer(
+      customerId: customerId,
+      business: business!,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> completeCustomer({
+    required String customerId,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.completeCustomer(
+      customerId: customerId,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> markCustomerLeft({
+    required String customerId,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.markLeft(
+      customerId: customerId,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<Staff> setStaffAttendance({
+    required String staffId,
+    required String status,
+  }) async {
+    final updated = await queueEngine.setStaffAttendance(
+      staffId: staffId,
+      status: status,
+    );
+    await refresh();
+    return updated;
+  }
+
+  void tickClock() => notifyListeners();
 }

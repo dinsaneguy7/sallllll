@@ -128,6 +128,20 @@ class StaffService {
     final list = await _db.getStaff(includeInactive: true);
     final target = list.where((s) => s.id == staffId).firstOrNull;
     if (target == null) return;
+
+    // E-007b: block deactivating staff referenced by waiting/active queue rows.
+    final queue = await _db.getQueueCustomers();
+    final inUse = queue.any(
+      (c) =>
+          (c.status == QueueStatus.waiting || c.status == QueueStatus.active) &&
+          (c.assignedStaffId == staffId || c.preferredStaffId == staffId),
+    );
+    if (inUse) {
+      throw StaffException(
+        'Cannot remove staff while assigned to or preferred by an active or waiting customer.',
+      );
+    }
+
     await _db.saveStaff(
       target.copyWith(
         isActive: false,

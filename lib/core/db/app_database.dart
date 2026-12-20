@@ -31,6 +31,13 @@ abstract class AppDatabase {
   );
   Future<void> removePermissionsForNodes(Set<String> nodeIds);
 
+  Future<DailyCounter?> getDailyCounter(String businessId, String serviceDate);
+  Future<void> saveDailyCounter(DailyCounter counter);
+
+  Future<List<QueueCustomer>> getQueueCustomers({String? serviceDate});
+  Future<void> saveQueueCustomer(QueueCustomer customer);
+  Future<void> saveQueueCustomers(List<QueueCustomer> customers);
+
   Future<void> clearAll();
 }
 
@@ -42,6 +49,8 @@ class InMemoryDatabase implements AppDatabase {
   final Map<String, ServiceNode> _nodes = {};
   final List<ServiceNodeImage> _images = [];
   final List<StaffServicePermission> _permissions = [];
+  final Map<String, DailyCounter> _dailyCounters = {};
+  final Map<String, QueueCustomer> _queueCustomers = {};
 
   @override
   Future<Business?> getBusiness() async => _business;
@@ -143,6 +152,47 @@ class InMemoryDatabase implements AppDatabase {
     _permissions.removeWhere((p) => nodeIds.contains(p.serviceNodeId));
   }
 
+  String _counterKey(String businessId, String serviceDate) =>
+      '$businessId::$serviceDate';
+
+  @override
+  Future<DailyCounter?> getDailyCounter(
+    String businessId,
+    String serviceDate,
+  ) async {
+    return _dailyCounters[_counterKey(businessId, serviceDate)];
+  }
+
+  @override
+  Future<void> saveDailyCounter(DailyCounter counter) async {
+    _dailyCounters[_counterKey(counter.businessId, counter.serviceDate)] =
+        counter;
+  }
+
+  @override
+  Future<List<QueueCustomer>> getQueueCustomers({String? serviceDate}) async {
+    final list = _queueCustomers.values
+        .where((c) => serviceDate == null || c.serviceDate == serviceDate)
+        .toList()
+      ..sort((a, b) {
+        final d = a.serviceDate.compareTo(b.serviceDate);
+        return d != 0 ? d : a.tokenNumber.compareTo(b.tokenNumber);
+      });
+    return list;
+  }
+
+  @override
+  Future<void> saveQueueCustomer(QueueCustomer customer) async {
+    _queueCustomers[customer.id] = customer;
+  }
+
+  @override
+  Future<void> saveQueueCustomers(List<QueueCustomer> customers) async {
+    for (final c in customers) {
+      _queueCustomers[c.id] = c;
+    }
+  }
+
   @override
   Future<void> clearAll() async {
     _business = null;
@@ -151,5 +201,7 @@ class InMemoryDatabase implements AppDatabase {
     _nodes.clear();
     _images.clear();
     _permissions.clear();
+    _dailyCounters.clear();
+    _queueCustomers.clear();
   }
 }

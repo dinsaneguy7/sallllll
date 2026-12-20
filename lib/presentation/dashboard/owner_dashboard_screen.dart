@@ -1,0 +1,693 @@
+import 'package:flutter/material.dart';
+
+import '../../app/app.dart';
+import '../../app/routes.dart';
+import '../../domain/models/models.dart';
+import '../../domain/services/app_controller.dart';
+import '../../domain/services/queue_engine.dart';
+import '../../domain/services/service_tree_service.dart';
+import '../kiosk/customer_kiosk_screen.dart';
+
+/// Mockup-inspired Owner Dashboard (no face scan, no camera, no payment):
+/// - Top rounded Queue List panel with live derived counts & queue rows
+/// - Prominent "New Customer" button (intentionally not wired yet)
+/// - 2-column color-coded Staff Status grid with quick attendance controls
+class OwnerDashboardScreen extends StatelessWidget {
+  const OwnerDashboardScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final business = controller.business;
+    final now = DateTime.now();
+    final snapshot = controller.queueSnapshot(now);
+    final staffById = {for (final s in controller.staffList) s.id: s};
+    final activeAndWaiting = [
+      ...snapshot.activeCustomers,
+      ...snapshot.waitingCustomers,
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              business?.name ?? 'Owner Dashboard',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            Text(
+              'Live • ${snapshot.serviceDate}',
+              style: const TextStyle(fontSize: 11.5, color: Color(0xFF52605A)),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh ETAs',
+            onPressed: controller.tickClock,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            tooltip: 'Setup Hub',
+            onPressed: () => Navigator.pushNamed(context, AppRoutes.setupHub),
+            icon: const Icon(Icons.settings_outlined),
+          ),
+          IconButton(
+            tooltip: 'Logout',
+            onPressed: () {
+              controller.logout();
+              Navigator.pushNamedAndRemoveUntil(
+                context,
+                AppRoutes.welcome,
+                (_) => false,
+              );
+            },
+            icon: const Icon(Icons.logout_rounded),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              children: [
+                // Top rounded Queue List panel (mockup-inspired)
+                _QueueListPanel(
+                  snapshot: snapshot,
+                  activeAndWaiting: activeAndWaiting,
+                  staffById: staffById,
+                  controller: controller,
+                ),
+                const SizedBox(height: 14),
+                // Prominent "New Customer" button — intentionally not functional yet.
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      // Intentionally not wired yet per Phase 2 task instructions.
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'New Customer button is not active yet.',
+                          ),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.person_add_alt_1_rounded),
+                    label: const Text(
+                      'New Customer',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                // 2-column color-coded Staff Status Grid
+                Row(
+                  children: [
+                    const Text(
+                      'Staff Status',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${snapshot.presentStaff.length}/${controller.staffList.length} present',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Color(0xFF52605A),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (controller.staffList.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'No staff configured yet. Open Setup Hub to add staff.',
+                        style: TextStyle(color: Color(0xFF52605A)),
+                      ),
+                    ),
+                  )
+                else
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: controller.staffList.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      mainAxisExtent: 146,
+                    ),
+                    itemBuilder: (context, index) {
+                      final staff = controller.staffList[index];
+                      final isPresent = business != null &&
+                          QueueEngine.isStaffPresent(staff, now, business);
+                      final activeCust = snapshot.activeForStaff(staff.id);
+                      final activeEst = activeCust != null
+                          ? snapshot.estimates[activeCust.id]
+                          : null;
+                      return _StaffStatusCard(
+                        staff: staff,
+                        isOwner: controller.isOwnerStaff(staff.id),
+                        isPresent: isPresent,
+                        activeCustomer: activeCust,
+                        isRunningLate: activeEst?.isRunningLate ?? false,
+                        onAttendanceChanged: (status) async {
+                          try {
+                            await controller.setStaffAttendance(
+                              staffId: staff.id,
+                              status: status,
+                            );
+                          } on QueueException catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(e.message)),
+                              );
+                            }
+                          }
+                        },
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QueueListPanel extends StatelessWidget {
+  const _QueueListPanel({
+    required this.snapshot,
+    required this.activeAndWaiting,
+    required this.staffById,
+    required this.controller,
+  });
+
+  final QueueSnapshot snapshot;
+  final List<QueueCustomer> activeAndWaiting;
+  final Map<String, Staff> staffById;
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFDCE5E2)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0F0F172A),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            decoration: const BoxDecoration(
+              color: Color(0xFF0F766E),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(23)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.queue_rounded, color: Colors.white, size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'Queue List',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _CountPill(label: 'Active', count: snapshot.activeCount),
+                    _CountPill(label: 'Waiting', count: snapshot.waitingCount),
+                    _CountPill(label: 'Done', count: snapshot.doneCount),
+                    _CountPill(label: 'Left', count: snapshot.leftCount),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (activeAndWaiting.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 34),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.inbox_outlined,
+                    size: 36,
+                    color: Color(0xFF94A39D),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'No customers in the queue right now.',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF475550),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(14),
+              itemCount: activeAndWaiting.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final c = activeAndWaiting[index];
+                final est = snapshot.estimates[c.id];
+                final path = ServiceTreeService.fullPath(
+                  controller.serviceNodes,
+                  c.serviceNodeId,
+                );
+                final assignedName = c.status == QueueStatus.active
+                    ? (staffById[c.assignedStaffId]?.name ?? 'Unassigned')
+                    : (est?.staffId != null
+                        ? staffById[est!.staffId]?.name
+                        : null);
+                final etaLabel =
+                    est == null || est.status == QueueEtaStatus.noEligibleStaff
+                        ? '—'
+                        : '${QueueEngine.formatHHMM(est.bestAt!)}–${QueueEngine.formatHHMM(est.worstAt!)}';
+
+                return _QueueRowCard(
+                  customer: c,
+                  estimate: est,
+                  servicePath: path,
+                  staffName: assignedName,
+                  etaLabel: etaLabel,
+                  onStart: () => _runAction(
+                    context,
+                    () => controller.startCustomer(customerId: c.id),
+                  ),
+                  onDone: () => _runAction(
+                    context,
+                    () => controller.completeCustomer(customerId: c.id),
+                  ),
+                  onLeft: () => _runAction(
+                    context,
+                    () => controller.markCustomerLeft(customerId: c.id),
+                  ),
+                  onChangeService: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => CustomerKioskScreen(
+                          initialCustomerIdForChange: c.id,
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _runAction(
+    BuildContext context,
+    Future<void> Function() action,
+  ) async {
+    try {
+      await action();
+    } on QueueException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    }
+  }
+}
+
+class _CountPill extends StatelessWidget {
+  const _CountPill({required this.label, required this.count});
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        '$label: $count',
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _QueueRowCard extends StatelessWidget {
+  const _QueueRowCard({
+    required this.customer,
+    required this.estimate,
+    required this.servicePath,
+    required this.staffName,
+    required this.etaLabel,
+    required this.onStart,
+    required this.onDone,
+    required this.onLeft,
+    required this.onChangeService,
+  });
+
+  final QueueCustomer customer;
+  final QueueEstimate? estimate;
+  final String servicePath;
+  final String? staffName;
+  final String etaLabel;
+  final VoidCallback onStart;
+  final VoidCallback onDone;
+  final VoidCallback onLeft;
+  final VoidCallback onChangeService;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeText = estimate?.statusBadge ??
+        (customer.status == QueueStatus.active ? 'Serving' : 'Waiting');
+    final isLate = estimate?.isRunningLate ?? false;
+    final canStart = estimate?.canStart ?? false;
+
+    final (badgeBg, badgeFg) = switch (badgeText) {
+      'Ready now' => (const Color(0xFFE6F4EE), const Color(0xFF067647)),
+      'Serving' => (const Color(0xFFE6F0FB), const Color(0xFF175CD3)),
+      'Running late' => (const Color(0xFFFDECEC), const Color(0xFFB42318)),
+      'No eligible staff' => (const Color(0xFFFEF3E2), const Color(0xFFB54708)),
+      _ => (const Color(0xFFF2F4F3), const Color(0xFF475550)),
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isLate ? const Color(0xFFFFF8F8) : const Color(0xFFF9FBFA),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isLate ? const Color(0xFFF5B7B1) : const Color(0xFFE2E8E5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                customer.tokenCode,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: Color(0xFF0F514B),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  customer.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    color: badgeFg,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            servicePath,
+            style: const TextStyle(fontSize: 12.5, color: Color(0xFF52605A)),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            children: [
+              if (customer.status == QueueStatus.waiting && estimate != null)
+                Text(
+                  '#${estimate!.queuePosition} in queue',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF33413C),
+                  ),
+                ),
+              Text(
+                'Staff: ${staffName ?? 'Unassigned'}',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+              ),
+              Text(
+                '${customer.status == QueueStatus.active ? 'Est. done' : 'ETA'}: $etaLabel',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (customer.status == QueueStatus.waiting) ...[
+                FilledButton.tonal(
+                  onPressed: canStart ? onStart : null,
+                  child: const Text('Start'),
+                ),
+                OutlinedButton(
+                  onPressed: onChangeService,
+                  child: const Text('Change Service'),
+                ),
+                TextButton(
+                  onPressed: onLeft,
+                  child: const Text('Left'),
+                ),
+              ] else if (customer.status == QueueStatus.active) ...[
+                FilledButton(
+                  onPressed: onDone,
+                  child: const Text('Done'),
+                ),
+                TextButton(
+                  onPressed: onLeft,
+                  child: const Text('Left'),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StaffStatusCard extends StatelessWidget {
+  const _StaffStatusCard({
+    required this.staff,
+    required this.isOwner,
+    required this.isPresent,
+    required this.activeCustomer,
+    required this.isRunningLate,
+    required this.onAttendanceChanged,
+  });
+
+  final Staff staff;
+  final bool isOwner;
+  final bool isPresent;
+  final QueueCustomer? activeCustomer;
+  final bool isRunningLate;
+  final ValueChanged<String> onAttendanceChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isBusy = activeCustomer != null;
+
+    final (bg, border, dotColor, label) = !isPresent
+        ? (
+            const Color(0xFFF3F4F6),
+            const Color(0xFFD1D5DB),
+            const Color(0xFF6B7280),
+            staff.attendanceStatus == 'in'
+                ? 'Off shift / Off day'
+                : (staff.attendanceStatus == 'break' ? 'On Break' : 'On Leave'),
+          )
+        : isRunningLate
+            ? (
+                const Color(0xFFFEF2F2),
+                const Color(0xFFFCA5A5),
+                const Color(0xFFDC2626),
+                'Running late',
+              )
+            : isBusy
+                ? (
+                    const Color(0xFFEFF6FF),
+                    const Color(0xFF93C5FD),
+                    const Color(0xFF2563EB),
+                    'Busy • ${activeCustomer!.tokenCode}',
+                  )
+                : (
+                    const Color(0xFFECFDF5),
+                    const Color(0xFF6EE7B7),
+                    const Color(0xFF059669),
+                    'Free',
+                  );
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${staff.name}${isOwner ? ' (Owner)' : ''}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: dotColor,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            staff.usesBusinessHours
+                ? 'Store hours'
+                : '${staff.shiftStart}–${staff.shiftEnd}',
+            style: const TextStyle(fontSize: 11.5, color: Color(0xFF4B5563)),
+          ),
+          const Spacer(),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final st in const ['in', 'break', 'leave'])
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: st == 'leave' ? 0 : 4),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => onAttendanceChanged(st),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: staff.attendanceStatus == st
+                              ? dotColor
+                              : Colors.white.withValues(alpha: 0.75),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: staff.attendanceStatus == st
+                                ? dotColor
+                                : const Color(0xFFD1D5DB),
+                          ),
+                        ),
+                        child: Text(
+                          st == 'in'
+                              ? 'In'
+                              : (st == 'break' ? 'Brk' : 'Off'),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: staff.attendanceStatus == st
+                                ? Colors.white
+                                : const Color(0xFF374151),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

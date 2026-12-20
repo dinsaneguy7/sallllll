@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../domain/services/app_controller.dart';
 import '../presentation/auth/admin_login_screen.dart';
 import '../presentation/auth/admin_register_screen.dart';
+import '../presentation/dashboard/owner_dashboard_screen.dart';
+import '../presentation/kiosk/customer_kiosk_screen.dart';
 import '../presentation/setup/business_form_screen.dart';
 import '../presentation/setup/co_owners_screen.dart';
 import '../presentation/setup/service_tree_screen.dart';
@@ -21,6 +23,8 @@ class AppRoutes {
   static const staff = '/setup/staff';
   static const coOwners = '/setup/co-owners';
   static const preview = '/setup/preview';
+  static const dashboard = '/dashboard';
+  static const kiosk = '/kiosk';
 
   static Route<dynamic> onGenerateRoute(
     RouteSettings settings, {
@@ -74,6 +78,16 @@ class AppRoutes {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const SetupPreviewScreen(),
+        );
+      case dashboard:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const OwnerDashboardScreen(),
+        );
+      case kiosk:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const CustomerKioskScreen(),
         );
       default:
         return MaterialPageRoute<void>(

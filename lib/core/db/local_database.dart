@@ -20,6 +20,8 @@ class LocalDatabase implements AppDatabase {
   static const _kServiceNodes = 'kk_service_nodes';
   static const _kServiceNodeImages = 'kk_service_node_images';
   static const _kPermissions = 'kk_staff_service_permissions';
+  static const _kDailyCounters = 'kk_daily_counters';
+  static const _kQueueCustomers = 'kk_queue_customers';
 
   static Future<LocalDatabase> open() async {
     final prefs = await SharedPreferences.getInstance();
@@ -195,6 +197,68 @@ class LocalDatabase implements AppDatabase {
   }
 
   @override
+  Future<DailyCounter?> getDailyCounter(
+    String businessId,
+    String serviceDate,
+  ) async {
+    final rows = _readList(_kDailyCounters);
+    for (final r in rows) {
+      if (r['business_id'] == businessId && r['service_date'] == serviceDate) {
+        return DailyCounter.fromJson(r);
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> saveDailyCounter(DailyCounter counter) async {
+    final rows = _readList(_kDailyCounters);
+    final idx = rows.indexWhere(
+      (r) =>
+          r['business_id'] == counter.businessId &&
+          r['service_date'] == counter.serviceDate,
+    );
+    if (idx >= 0) {
+      rows[idx] = counter.toJson();
+    } else {
+      rows.add(counter.toJson());
+    }
+    await _writeList(_kDailyCounters, rows);
+  }
+
+  @override
+  Future<List<QueueCustomer>> getQueueCustomers({String? serviceDate}) async {
+    final list = _readList(_kQueueCustomers)
+        .map(QueueCustomer.fromJson)
+        .where((c) => serviceDate == null || c.serviceDate == serviceDate)
+        .toList()
+      ..sort((a, b) {
+        final d = a.serviceDate.compareTo(b.serviceDate);
+        return d != 0 ? d : a.tokenNumber.compareTo(b.tokenNumber);
+      });
+    return list;
+  }
+
+  @override
+  Future<void> saveQueueCustomer(QueueCustomer customer) async {
+    await saveQueueCustomers([customer]);
+  }
+
+  @override
+  Future<void> saveQueueCustomers(List<QueueCustomer> customers) async {
+    final rows = _readList(_kQueueCustomers);
+    for (final c in customers) {
+      final idx = rows.indexWhere((r) => r['id'] == c.id);
+      if (idx >= 0) {
+        rows[idx] = c.toJson();
+      } else {
+        rows.add(c.toJson());
+      }
+    }
+    await _writeList(_kQueueCustomers, rows);
+  }
+
+  @override
   Future<void> clearAll() async {
     await _prefs.remove(_kBusiness);
     await _prefs.remove(_kOwners);
@@ -202,5 +266,7 @@ class LocalDatabase implements AppDatabase {
     await _prefs.remove(_kServiceNodes);
     await _prefs.remove(_kServiceNodeImages);
     await _prefs.remove(_kPermissions);
+    await _prefs.remove(_kDailyCounters);
+    await _prefs.remove(_kQueueCustomers);
   }
 }
