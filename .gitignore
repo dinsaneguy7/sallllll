@@ -104,6 +104,7 @@ DerivedData/
 *.dSYM
 
 # --- Flutter Web / Node / Tooling ---
+releases/**/*.zip
 web/flutter_service_worker.js
 .firebase/
 firebase-debug.log

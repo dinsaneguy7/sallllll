@@ -4,13 +4,13 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 1 Flutter implementation complete** (code + tests + CI workflow written locally; **NOT yet pushed / CI-verified**).
+- **Phase:** **Phase 1 Flutter implementation COMPLETE & CI-VERIFIED** (run `50567614857` passed on `main` commit `6a93aa2`).
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`).
 - **Schema Version:** `v1.0` (`AppDatabase` contract implemented via `LocalDatabase` using `shared_preferences` JSON tables for Android/Web parity + `InMemoryDatabase` for tests; SQLite/Drift swap deferred to Phase 2+).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) (Phase 1 structures, classes, methods, paradigms, patterns).
 - **Deferred Scope:** Staff login accounts, Customer kiosk/queue/dashboard (Phase 2+), payments/payroll, billing, receipts, revenue reports, charts, cloud sync.
-- **Next Step (New Chat):** Push to GitHub to trigger `.github/workflows/flutter_ci.yml`, review CI output (`flutter analyze`, `flutter test`, web build, debug APK), fix any CI issues if reported, and then plan Phase 2 (Customer Kiosk + Live Queue & ETA Engine + Owner Dashboard).
+- **Next Step (New Chat):** Smoke-test the downloaded CI artifacts (`kioskkhata-web-build`, `kioskkhata-android-debug-apk`) and begin **Phase 2 planning** (Customer Kiosk + Live Queue & ETA Engine + Owner Dashboard).
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price` inherited by descendants. Sibling names unique (case-insensitive).

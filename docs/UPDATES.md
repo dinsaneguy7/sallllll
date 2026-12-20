@@ -12,3 +12,4 @@
 
 | 2026-12-19 | `v0.1.0-phase1` | Implementation | Scaffolded minimal Flutter app (`pubspec.yaml`, `lib/`, `test/`) + `.github/workflows/flutter_ci.yml` and implemented all Phase 1 screens (Welcome, Admin Register/Login, Setup Hub, Store Details, Service Tree CRUD, Staff CRUD & tri-state leaf linking, Co-Owners, Setup Preview & Readiness) with 5 unit test files. | [PHASE_1.md](PHASE_1.md), [STRUCTURAL_CHANGES.md](STRUCTURAL_CHANGES.md) |
 - `2026-12-20` — Added `structure.md` documenting Phase 1 architecture, data structures, classes, functions, methods, variables, paradigms, and design patterns.
+- `2026-12-20` — Pushed Phase 1 (`b5f12e6`) & CI fix (`6a93aa2`, `--no-fatal-infos` for Flutter 3.50 `material.dart` info). GitHub Actions run `50567614857` passed all checks (`analyze`, `test`, Web release build, Debug APK + artifacts).

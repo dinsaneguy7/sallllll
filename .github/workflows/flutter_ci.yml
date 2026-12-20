@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   analyze_test_build:
     runs-on: ubuntu-latest
@@ -30,6 +33,18 @@ jobs:
 
       - name: Show Flutter version
         run: flutter --version
+
+      - name: Compute release version (releasevX.xxx.xx)
+        id: version
+        run: |
+          RAW_VER=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | cut -d'+' -f1)
+          MAJOR=$(echo "$RAW_VER" | cut -d'.' -f1)
+          MINOR=$(echo "$RAW_VER" | cut -d'.' -f2)
+          BUILD_NUM=${{ github.run_number }}
+          RELEASE_NAME=$(printf "releasev%d.%03d.%02d" "$MAJOR" "$MINOR" "$BUILD_NUM")
+          echo "release_name=$RELEASE_NAME" >> "$GITHUB_OUTPUT"
+          echo "release_dir=releases/$RELEASE_NAME" >> "$GITHUB_OUTPUT"
+          echo "Computed release version: $RELEASE_NAME"
 
       - name: Generate missing platform folders (android, web) safely
         run: |
@@ -56,16 +71,56 @@ jobs:
       - name: Build Android Debug APK
         run: flutter build apk --debug
 
+      - name: Package versioned artifacts into releases/releasevX.xxx.xx
+        run: |
+          REL_NAME="${{ steps.version.outputs.release_name }}"
+          REL_DIR="${{ steps.version.outputs.release_dir }}"
+          mkdir -p "$REL_DIR"
+
+          APK_OUT="$REL_DIR/kioskkhata-android-debug-${REL_NAME}.apk"
+          WEB_OUT="$REL_DIR/kioskkhata-web-${REL_NAME}.zip"
+
+          cp build/app/outputs/flutter-apk/app-debug.apk "$APK_OUT"
+          (cd build/web && zip -r "$GITHUB_WORKSPACE/$WEB_OUT" .)
+
+          cat > "$REL_DIR/RELEASE_INFO.txt" <<EOF
+          release: $REL_NAME
+          commit: ${{ github.sha }}
+          ref: ${{ github.ref }}
+          run_id: ${{ github.run_id }}
+          run_number: ${{ github.run_number }}
+          built_at_utc: $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          sha256:
+          $(sha256sum "$APK_OUT" "$WEB_OUT" | sed "s|$REL_DIR/||")
+          EOF
+
+          ls -lh "$REL_DIR"
+
       - name: Upload Web Build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kioskkhata-web-build
-          path: build/web
+          name: kioskkhata-web-${{ steps.version.outputs.release_name }}
+          path: ${{ steps.version.outputs.release_dir }}/kioskkhata-web-${{ steps.version.outputs.release_name }}.zip
           retention-days: 14
 
       - name: Upload Android Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kioskkhata-android-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: kioskkhata-android-debug-${{ steps.version.outputs.release_name }}
+          path: ${{ steps.version.outputs.release_dir }}/kioskkhata-android-debug-${{ steps.version.outputs.release_name }}.apk
           retention-days: 14
+
+      - name: Publish GitHub Release with versioned artifacts
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REL_NAME="${{ steps.version.outputs.release_name }}"
+          REL_DIR="${{ steps.version.outputs.release_dir }}"
+          gh release create "$REL_NAME" \
+            "$REL_DIR/kioskkhata-android-debug-${REL_NAME}.apk" \
+            "$REL_DIR/kioskkhata-web-${REL_NAME}.zip" \
+            "$REL_DIR/RELEASE_INFO.txt" \
+            --title "KioskKhata $REL_NAME" \
+            --notes "Automated CI build from commit ${{ github.sha }} (run #${{ github.run_number }})." \
+            --target "${{ github.sha }}"
