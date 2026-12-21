@@ -117,13 +117,22 @@ jobs:
         run: |
           REL_NAME="${{ steps.version.outputs.release_name }}"
           REL_DIR="${{ steps.version.outputs.release_dir }}"
-          gh release create "$REL_NAME" \
-            "$REL_DIR/kioskkhata-android-debug-${REL_NAME}.apk" \
-            "$REL_DIR/kioskkhata-web-${REL_NAME}.zip" \
-            "$REL_DIR/RELEASE_INFO.txt" \
-            --title "KioskKhata $REL_NAME" \
-            --notes "Automated CI build from commit ${{ github.sha }} (run #${{ github.run_number }})." \
-            --target "${{ github.sha }}"
+          if gh release view "$REL_NAME" >/dev/null 2>&1; then
+            echo "Release $REL_NAME already exists; updating assets."
+            gh release upload "$REL_NAME" \
+              "$REL_DIR/kioskkhata-android-debug-${REL_NAME}.apk" \
+              "$REL_DIR/kioskkhata-web-${REL_NAME}.zip" \
+              "$REL_DIR/RELEASE_INFO.txt" \
+              --clobber
+          else
+            gh release create "$REL_NAME" \
+              "$REL_DIR/kioskkhata-android-debug-${REL_NAME}.apk" \
+              "$REL_DIR/kioskkhata-web-${REL_NAME}.zip" \
+              "$REL_DIR/RELEASE_INFO.txt" \
+              --title "KioskKhata $REL_NAME" \
+              --notes "Automated CI build from commit ${{ github.sha }} (run #${{ github.run_number }})." \
+              --target "${{ github.sha }}"
+          fi
 
       - name: Deploy Free Preview to Netlify
         if: github.event_name != 'pull_request'
