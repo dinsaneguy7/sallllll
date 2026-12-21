@@ -124,3 +124,19 @@ jobs:
             --title "KioskKhata $REL_NAME" \
             --notes "Automated CI build from commit ${{ github.sha }} (run #${{ github.run_number }})." \
             --target "${{ github.sha }}"
+
+      - name: Deploy Free Preview to Netlify
+        if: github.event_name != 'pull_request'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ] || [ -z "$NETLIFY_SITE_ID" ]; then
+            echo "Netlify secrets not configured; skipping preview deploy."
+            exit 0
+          fi
+          npx --yes netlify-cli deploy \
+            --dir=build/web \
+            --site="$NETLIFY_SITE_ID" \
+            --auth="$NETLIFY_AUTH_TOKEN" \
+            --alias=latest

@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 2 + `SC-011` (`v1.2`) CI-VERIFIED** (`4f1a651`, CI run `50847142665`).
+- **Phase:** **`E-014`/`E-015` patch CI-VERIFIED** (`f029a40`, CI run `50853944559`, awaiting user manual check).
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`).
 - **Schema Version:** `v1.2` (`AppDatabase` contract implemented via `LocalDatabase` using `shared_preferences` JSON tables including `kk_daily_counters`, `kk_queue_customers`, and nullable `staff_code`/`password_hash`/`password_salt` on `staff` + `InMemoryDatabase` for tests).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md).
 - **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, face scan/camera.
-- **Errors Status:** **2 open errors (`E-014`, `E-015`)** in [ERRORS_REMAINING.md](ERRORS_REMAINING.md): owner-linked staff missing `staff_code`/password + Dashboard Owner login/status-update flow gap. All earlier Phase 1 & Phase 2 items are in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step (New Chat):** Fix `E-014` & `E-015` (owner `staff_code` + backfill + Owner PIN unlock returning to Dashboard), push & verify CI, then plan Phase 3 / polish.
+- **Errors Status:** **2 awaiting manual check (`E-014`, `E-015`)** in [ERRORS_REMAINING.md](ERRORS_REMAINING.md) — patched in `f029a40` & CI green (`50853944559`); do not move to [ERRORS_FIXED.md](ERRORS_FIXED.md) until user confirms.
+- **Next Step (New Chat):** After user manually verifies `E-014` & `E-015` on the `f029a40` APK/Web build, move them to `ERRORS_FIXED.md`, log in `FIXES_APPLIED.md`, and plan Phase 3 / polish.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -46,7 +46,7 @@
 - `2026-12-20`: Closed `E-002`, `E-004`, `E-005`, `E-007b`, `E-009`–`E-012` in `ERRORS_FIXED.md`.
 - `2026-12-20`: Verified Phase 2 (`SC-009`) green in CI run `50584281778` (`ea8888c`, `releasev0.001.06`).
 - `2026-12-21`: Wired & pushed Owner Dashboard `New Customer` shortcut (`SC-010`, `58e14e1`).
-- `2026-12-21`: Verified **SC-011 (`v1.2`)** (`4f1a651`) green in GitHub Actions CI run `50847142665` (5m32s: `analyze`, `test`, Web release, Android Debug APK, release publish). Synced `ARCHITECTURE.md`, `CONTEXT.md`, `ERRORS_REMAINING.md` to `v1.2`.
+- `2026-12-21`: Fixed `E-014` & `E-015` (`f029a40`): owner `staff_code` generation + legacy backfill, `AdminLoginScreen(returnToCaller: true)`, Dashboard `Owner Unlock`, `StaffLoginScreen` Owner PIN link, + 2 unit tests. CI run `50853944559` passed (rerun after transient Maven 429). Kept open awaiting user manual check.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
@@ -58,5 +58,5 @@ Follow AGENTS.md strictly:
 4. Log any concept/workflow/DB change in docs/STRUCTURAL_CHANGES.md, docs/UPDATES.md, and refresh docs/CACHE.md.
 5. Warn me and stop when this chat grows large (~15+ heavy turns or after a milestone).
 
-Task: SC-011 (v1.2, 4f1a651) is CI-verified (run 50847142665) and docs are synced to v1.2. Plan and implement Phase 3 / polish (and optionally bump deprecated GitHub Actions versions).
+Task: E-014 & E-015 are patched in f029a40 and CI-verified (run 50853944559). Confirm manual check result; if confirmed, move them to ERRORS_FIXED.md / FIXES_APPLIED.md and plan Phase 3 / polish.
 ```
