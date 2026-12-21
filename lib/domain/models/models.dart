@@ -600,6 +600,51 @@ class DailyCounter {
       );
 }
 
+/// A single bookable leaf service selected by a walk-in customer, along with
+/// its own optional preferred staff member (`null` = Anyone / Fastest).
+class QueueServiceSelection {
+  const QueueServiceSelection({
+    required this.serviceNodeId,
+    this.preferredStaffId,
+    this.assignedStaffId,
+  });
+
+  final String serviceNodeId;
+  final String? preferredStaffId;
+  final String? assignedStaffId;
+
+  QueueServiceSelection copyWith({
+    String? serviceNodeId,
+    String? preferredStaffId,
+    bool clearPreferredStaff = false,
+    String? assignedStaffId,
+    bool clearAssignedStaff = false,
+  }) {
+    return QueueServiceSelection(
+      serviceNodeId: serviceNodeId ?? this.serviceNodeId,
+      preferredStaffId: clearPreferredStaff
+          ? null
+          : (preferredStaffId ?? this.preferredStaffId),
+      assignedStaffId: clearAssignedStaff
+          ? null
+          : (assignedStaffId ?? this.assignedStaffId),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'service_node_id': serviceNodeId,
+        'preferred_staff_id': preferredStaffId,
+        'assigned_staff_id': assignedStaffId,
+      };
+
+  factory QueueServiceSelection.fromJson(Map<String, dynamic> map) =>
+      QueueServiceSelection(
+        serviceNodeId: map['service_node_id'] as String,
+        preferredStaffId: map['preferred_staff_id'] as String?,
+        assignedStaffId: map['assigned_staff_id'] as String?,
+      );
+}
+
 class QueueCustomer {
   const QueueCustomer({
     required this.id,
@@ -611,6 +656,7 @@ class QueueCustomer {
     required this.serviceNodeId,
     this.preferredStaffId,
     this.assignedStaffId,
+    this.serviceSelections = const [],
     this.status = QueueStatus.waiting,
     required this.registeredAt,
     this.startedAt,
@@ -625,15 +671,41 @@ class QueueCustomer {
   final int tokenNumber;
   final String tokenCode;
   final String name;
+  /// Primary service node ID (always equals `effectiveServiceSelections.first.serviceNodeId`).
   final String serviceNodeId;
   final String? preferredStaffId;
   final String? assignedStaffId;
+  /// Ordered list of 1+ selected services with per-service staff preferences (`v1.3`).
+  final List<QueueServiceSelection> serviceSelections;
   final QueueStatus status;
   final String registeredAt;
   final String? startedAt;
   final String? completedAt;
   final String? leftAt;
   final String updatedAt;
+
+  /// Backwards-compatible accessor returning [serviceSelections] when present,
+  /// or synthesizing a single entry from the legacy `v1.2` fields.
+  List<QueueServiceSelection> get effectiveServiceSelections {
+    if (serviceSelections.isNotEmpty) return serviceSelections;
+    return [
+      QueueServiceSelection(
+        serviceNodeId: serviceNodeId,
+        preferredStaffId: preferredStaffId,
+        assignedStaffId: assignedStaffId,
+      ),
+    ];
+  }
+
+  bool usesServiceNode(String nodeId) =>
+      effectiveServiceSelections.any((s) => s.serviceNodeId == nodeId);
+
+  bool referencesStaff(String staffId) {
+    if (assignedStaffId == staffId || preferredStaffId == staffId) return true;
+    return effectiveServiceSelections.any(
+      (s) => s.preferredStaffId == staffId || s.assignedStaffId == staffId,
+    );
+  }
 
   QueueCustomer copyWith({
     String? name,
@@ -642,12 +714,14 @@ class QueueCustomer {
     bool clearPreferredStaff = false,
     String? assignedStaffId,
     bool clearAssignedStaff = false,
+    List<QueueServiceSelection>? serviceSelections,
     QueueStatus? status,
     String? startedAt,
     String? completedAt,
     String? leftAt,
     String? updatedAt,
   }) {
+    final nextSelections = serviceSelections ?? this.serviceSelections;
     return QueueCustomer(
       id: id,
       businessId: businessId,
@@ -662,6 +736,7 @@ class QueueCustomer {
       assignedStaffId: clearAssignedStaff
           ? null
           : (assignedStaffId ?? this.assignedStaffId),
+      serviceSelections: nextSelections,
       status: status ?? this.status,
       registeredAt: registeredAt,
       startedAt: startedAt ?? this.startedAt,
@@ -671,44 +746,133 @@ class QueueCustomer {
     );
   }
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'business_id': businessId,
-        'service_date': serviceDate,
-        'token_number': tokenNumber,
-        'token_code': tokenCode,
-        'name': name,
-        'service_node_id': serviceNodeId,
-        'preferred_staff_id': preferredStaffId,
-        'assigned_staff_id': assignedStaffId,
-        'status': status.dbValue,
-        'registered_at': registeredAt,
-        'started_at': startedAt,
-        'completed_at': completedAt,
-        'left_at': leftAt,
-        'updated_at': updatedAt,
-      };
+  Map<String, dynamic> toJson() {
+    final selections = effectiveServiceSelections;
+    return {
+      'id': id,
+      'business_id': businessId,
+      'service_date': serviceDate,
+      'token_number': tokenNumber,
+      'token_code': tokenCode,
+      'name': name,
+      'service_node_id': selections.first.serviceNodeId,
+      'preferred_staff_id': selections.first.preferredStaffId,
+      'assigned_staff_id': assignedStaffId,
+      'service_selections_json':
+          jsonEncode(selections.map((s) => s.toJson()).toList()),
+      'status': status.dbValue,
+      'registered_at': registeredAt,
+      'started_at': startedAt,
+      'completed_at': completedAt,
+      'left_at': leftAt,
+      'updated_at': updatedAt,
+    };
+  }
 
-  factory QueueCustomer.fromJson(Map<String, dynamic> map) => QueueCustomer(
-        id: map['id'] as String,
-        businessId: map['business_id'] as String,
-        serviceDate: map['service_date'] as String,
-        tokenNumber: (map['token_number'] as num?)?.toInt() ?? 1,
-        tokenCode: map['token_code'] as String,
-        name: map['name'] as String,
-        serviceNodeId: map['service_node_id'] as String,
-        preferredStaffId: map['preferred_staff_id'] as String?,
-        assignedStaffId: map['assigned_staff_id'] as String?,
-        status: QueueStatusCodec.fromDb(map['status'] as String?),
-        registeredAt: map['registered_at'] as String,
-        startedAt: map['started_at'] as String?,
-        completedAt: map['completed_at'] as String?,
-        leftAt: map['left_at'] as String?,
-        updatedAt: map['updated_at'] as String,
-      );
+  factory QueueCustomer.fromJson(Map<String, dynamic> map) {
+    final legacyServiceId = map['service_node_id'] as String;
+    final legacyPrefId = map['preferred_staff_id'] as String?;
+    final legacyAssignedId = map['assigned_staff_id'] as String?;
+    List<QueueServiceSelection> parsedSelections = const [];
+    final rawSelections = map['service_selections_json'];
+    if (rawSelections is String && rawSelections.isNotEmpty) {
+      final decoded = jsonDecode(rawSelections);
+      if (decoded is List) {
+        parsedSelections = decoded
+            .whereType<Map>()
+            .map(
+              (e) => QueueServiceSelection.fromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList();
+      }
+    }
+    if (parsedSelections.isEmpty) {
+      parsedSelections = [
+        QueueServiceSelection(
+          serviceNodeId: legacyServiceId,
+          preferredStaffId: legacyPrefId,
+          assignedStaffId: legacyAssignedId,
+        ),
+      ];
+    }
+    return QueueCustomer(
+      id: map['id'] as String,
+      businessId: map['business_id'] as String,
+      serviceDate: map['service_date'] as String,
+      tokenNumber: (map['token_number'] as num?)?.toInt() ?? 1,
+      tokenCode: map['token_code'] as String,
+      name: map['name'] as String,
+      serviceNodeId: parsedSelections.first.serviceNodeId,
+      preferredStaffId: parsedSelections.first.preferredStaffId,
+      assignedStaffId: legacyAssignedId,
+      serviceSelections: parsedSelections,
+      status: QueueStatusCodec.fromDb(map['status'] as String?),
+      registeredAt: map['registered_at'] as String,
+      startedAt: map['started_at'] as String?,
+      completedAt: map['completed_at'] as String?,
+      leftAt: map['left_at'] as String?,
+      updatedAt: map['updated_at'] as String,
+    );
+  }
 }
 
 enum QueueEtaStatus { estimated, noEligibleStaff }
+
+class ServiceSelectionEstimate {
+  const ServiceSelectionEstimate({
+    required this.serviceNodeId,
+    required this.status,
+    this.preferredStaffId,
+    this.staffId,
+    this.bestAt,
+    this.worstAt,
+  });
+
+  final String serviceNodeId;
+  final QueueEtaStatus status;
+  final String? preferredStaffId;
+  final String? staffId;
+  final DateTime? bestAt;
+  final DateTime? worstAt;
+}
+
+class StaffQueuePreview {
+  const StaffQueuePreview({
+    required this.staff,
+    required this.isBusy,
+    required this.isRunningLate,
+    required this.minWaitMin,
+    required this.worstWaitMin,
+    required this.nextFreeBestAt,
+    required this.nextFreeWorstAt,
+    required this.projectedQueueNumber,
+    required this.waitingAheadCount,
+  });
+
+  final Staff staff;
+  final bool isBusy;
+  final bool isRunningLate;
+  final int minWaitMin;
+  final int worstWaitMin;
+  final DateTime nextFreeBestAt;
+  final DateTime nextFreeWorstAt;
+  /// 1-based position this customer would take in this staff member's line.
+  final int projectedQueueNumber;
+  final int waitingAheadCount;
+
+  String get shortAvailabilityLabel {
+    if (!isBusy && waitingAheadCount == 0 && minWaitMin == 0) {
+      return 'Free now • #1 in line';
+    }
+    if (isRunningLate) {
+      return 'Late • #$projectedQueueNumber in line';
+    }
+    final waitText = minWaitMin == 0 ? 'Free soon' : 'Min ~$minWaitMin min';
+    return '${isBusy ? 'Busy' : 'Waiting'} ($waitText) • #$projectedQueueNumber in line';
+  }
+}
 
 class QueueEstimate {
   const QueueEstimate({
@@ -719,6 +883,7 @@ class QueueEstimate {
     this.queuePosition = 0,
     this.canStart = false,
     this.isRunningLate = false,
+    this.selectionEstimates = const [],
     required this.statusBadge,
   });
 
@@ -729,6 +894,7 @@ class QueueEstimate {
   final int queuePosition;
   final bool canStart;
   final bool isRunningLate;
+  final List<ServiceSelectionEstimate> selectionEstimates;
   final String statusBadge;
 }
 

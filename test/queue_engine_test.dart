@@ -262,4 +262,138 @@ void main() {
     expect(liveBiz.isLive, isTrue);
     expect(controller.isLive, isTrue);
   });
+
+  test('v1.3: multi-service booking, per-service staff preview, update & delete guards',
+      () async {
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Haircut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 300,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+    final facial = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Facial',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 500,
+      timeType: ServiceTimeType.dynamicRange,
+      minMin: 30,
+      maxMin: 40,
+      bufferMin: 5,
+    );
+
+    final ravi = await controller.saveStaff(
+      name: 'Ravi',
+      phone: '9800000050',
+      providesAll: true,
+    );
+    final sita = await controller.saveStaff(
+      name: 'Sita',
+      phone: '9800000051',
+      providesAll: true,
+    );
+
+    // Register c1 with 2 services and different preferred staff.
+    final c1 = await controller.registerCustomer(
+      name: 'Dipesh',
+      serviceSelections: [
+        QueueServiceSelection(serviceNodeId: cut.id, preferredStaffId: ravi.id),
+        QueueServiceSelection(
+          serviceNodeId: facial.id,
+          preferredStaffId: sita.id,
+        ),
+      ],
+      now: monday10am,
+    );
+    expect(c1.effectiveServiceSelections.length, 2);
+    expect(c1.serviceNodeId, cut.id);
+    expect(c1.preferredStaffId, ravi.id);
+
+    // Delete guard protects secondary service and secondary preferred staff.
+    await expectLater(
+      () => controller.deleteServiceSubtree(facial.id),
+      throwsA(isA<ServiceTreeException>()),
+    );
+    await expectLater(
+      () => controller.deactivateStaff(sita.id),
+      throwsA(isA<StaffException>()),
+    );
+
+    // Start c1 (active on Ravi for 20+30=50 min min-duration).
+    await controller.startCustomer(customerId: c1.id, now: monday10am);
+
+    final previews = QueueEngine.staffQueuePreviewsForLeaf(
+      business: controller.business,
+      staffList: controller.staffList,
+      allNodes: controller.serviceNodes,
+      allPermissions: controller.permissions,
+      customers: controller.queueCustomers,
+      leafNodeId: cut.id,
+      now: monday10am.add(const Duration(minutes: 10)),
+    );
+    final raviPreview = previews.firstWhere((p) => p.staff.id == ravi.id);
+    final sitaPreview = previews.firstWhere((p) => p.staff.id == sita.id);
+    expect(raviPreview.isBusy, isTrue);
+    expect(raviPreview.minWaitMin, 40);
+    expect(raviPreview.projectedQueueNumber, 2);
+    expect(sitaPreview.isBusy, isFalse);
+    expect(sitaPreview.minWaitMin, 0);
+    expect(sitaPreview.projectedQueueNumber, 1);
+
+    // Register c2 and test updateCustomer (add/remove/switch staff).
+    final c2 = await controller.registerCustomer(
+      name: 'Nisha',
+      serviceSelections: [
+        QueueServiceSelection(serviceNodeId: cut.id, preferredStaffId: ravi.id),
+      ],
+      now: monday10am.add(const Duration(minutes: 11)),
+    );
+    await expectLater(
+      () => controller.updateCustomer(
+        customerId: c2.id,
+        newSelections: const [],
+        now: monday10am,
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    final updated = await controller.updateCustomer(
+      customerId: c2.id,
+      newName: 'Nisha K',
+      newSelections: [
+        QueueServiceSelection(
+          serviceNodeId: facial.id,
+          preferredStaffId: sita.id,
+        ),
+      ],
+      now: monday10am.add(const Duration(minutes: 12)),
+    );
+    expect(updated.name, 'Nisha K');
+    expect(updated.effectiveServiceSelections.length, 1);
+    expect(updated.serviceNodeId, facial.id);
+    expect(updated.preferredStaffId, sita.id);
+
+    // Legacy v1.2 JSON without service_selections_json still hydrates cleanly.
+    final legacy = QueueCustomer.fromJson({
+      'id': 'legacy_1',
+      'business_id': controller.businessId,
+      'service_date': '2026-12-21',
+      'token_number': 9,
+      'token_code': 'T-009',
+      'name': 'Old Record',
+      'service_node_id': cut.id,
+      'preferred_staff_id': ravi.id,
+      'assigned_staff_id': null,
+      'status': 'waiting',
+      'registered_at': monday10am.toUtc().toIso8601String(),
+      'updated_at': monday10am.toUtc().toIso8601String(),
+    });
+    expect(legacy.effectiveServiceSelections.length, 1);
+    expect(legacy.effectiveServiceSelections.first.serviceNodeId, cut.id);
+    expect(legacy.effectiveServiceSelections.first.preferredStaffId, ravi.id);
+  });
 }

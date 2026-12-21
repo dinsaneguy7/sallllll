@@ -101,6 +101,134 @@ class QueueEngine {
         .toList();
   }
 
+  static List<StaffQueuePreview> staffQueuePreviewsForLeaf({
+    required Business? business,
+    required List<Staff> staffList,
+    required List<ServiceNode> allNodes,
+    required List<StaffServicePermission> allPermissions,
+    required List<QueueCustomer> customers,
+    required String leafNodeId,
+    required DateTime now,
+    String? excludeCustomerId,
+  }) {
+    final eligible = eligiblePresentStaffForLeaf(
+      business: business,
+      staffList: staffList,
+      allNodes: allNodes,
+      allPermissions: allPermissions,
+      leafNodeId: leafNodeId,
+      now: now,
+    );
+    if (eligible.isEmpty) return const [];
+
+    final filtered = excludeCustomerId == null
+        ? customers
+        : customers.where((c) => c.id != excludeCustomerId).toList();
+    final snapshot = computeSnapshot(
+      business: business,
+      staffList: staffList,
+      nodes: allNodes,
+      permissions: allPermissions,
+      customers: filtered,
+      now: now,
+    );
+
+    final nodesById = {for (final n in allNodes) n.id: n};
+    final nowMs = now.millisecondsSinceEpoch;
+    final availBest = <String, int>{};
+    final availWorst = <String, int>{};
+    final waitingAheadByStaff = <String, int>{};
+
+    for (final s in snapshot.presentStaff) {
+      availBest[s.id] = nowMs;
+      availWorst[s.id] = nowMs;
+      waitingAheadByStaff[s.id] = 0;
+    }
+
+    for (final c in snapshot.activeCustomers) {
+      final sid = c.assignedStaffId;
+      if (sid == null) continue;
+      final est = snapshot.estimates[c.id];
+      final finishBestMs = est?.bestAt?.millisecondsSinceEpoch ?? nowMs;
+      final finishWorstMs = est?.worstAt?.millisecondsSinceEpoch ?? finishBestMs;
+      availBest[sid] = finishBestMs > nowMs ? finishBestMs : nowMs;
+      availWorst[sid] = finishWorstMs > nowMs ? finishWorstMs : nowMs;
+    }
+
+    for (final c in snapshot.waitingCustomers) {
+      final est = snapshot.estimates[c.id];
+      if (est == null) continue;
+      final countedForCustomer = <String>{};
+      if (est.selectionEstimates.isNotEmpty) {
+        for (final selEst in est.selectionEstimates) {
+          final sid = selEst.staffId;
+          if (sid == null || selEst.status != QueueEtaStatus.estimated) continue;
+          if (countedForCustomer.add(sid)) {
+            waitingAheadByStaff[sid] = (waitingAheadByStaff[sid] ?? 0) + 1;
+          }
+          final node = nodesById[selEst.serviceNodeId];
+          final range =
+              node != null ? ServiceTreeService.durationRange(node) : null;
+          final bestMin = range?.bestMin ?? 1;
+          final worstMin = range?.worstMin ?? bestMin;
+          final startB = selEst.bestAt?.millisecondsSinceEpoch ??
+              availBest[sid] ??
+              nowMs;
+          final startW = selEst.worstAt?.millisecondsSinceEpoch ??
+              availWorst[sid] ??
+              nowMs;
+          final endB = startB + bestMin * 60000;
+          final endW = startW + worstMin * 60000;
+          if (endB > (availBest[sid] ?? nowMs)) availBest[sid] = endB;
+          if (endW > (availWorst[sid] ?? nowMs)) availWorst[sid] = endW;
+        }
+      } else if (est.staffId != null &&
+          est.status == QueueEtaStatus.estimated) {
+        final sid = est.staffId!;
+        waitingAheadByStaff[sid] = (waitingAheadByStaff[sid] ?? 0) + 1;
+      }
+    }
+
+    final previews = eligible.map((s) {
+      final activeCust = snapshot.activeForStaff(s.id);
+      final activeEst =
+          activeCust != null ? snapshot.estimates[activeCust.id] : null;
+      final isBusy = activeCust != null;
+      final isLate = activeEst?.isRunningLate ?? false;
+      final bestFreeMs = availBest[s.id] ?? nowMs;
+      final worstFreeMs = availWorst[s.id] ?? nowMs;
+      final minWaitMin = bestFreeMs <= nowMs
+          ? 0
+          : ((bestFreeMs - nowMs) / 60000).ceil();
+      final worstWaitMin = worstFreeMs <= nowMs
+          ? 0
+          : ((worstFreeMs - nowMs) / 60000).ceil();
+      final waitingAhead = waitingAheadByStaff[s.id] ?? 0;
+      final queueNum = (isBusy ? 1 : 0) + waitingAhead + 1;
+
+      return StaffQueuePreview(
+        staff: s,
+        isBusy: isBusy,
+        isRunningLate: isLate,
+        minWaitMin: minWaitMin,
+        worstWaitMin: worstWaitMin,
+        nextFreeBestAt: DateTime.fromMillisecondsSinceEpoch(bestFreeMs),
+        nextFreeWorstAt: DateTime.fromMillisecondsSinceEpoch(worstFreeMs),
+        projectedQueueNumber: queueNum,
+        waitingAheadCount: waitingAhead,
+      );
+    }).toList();
+
+    previews.sort((a, b) {
+      final wCmp = a.minWaitMin.compareTo(b.minWaitMin);
+      if (wCmp != 0) return wCmp;
+      final qCmp = a.projectedQueueNumber.compareTo(b.projectedQueueNumber);
+      if (qCmp != 0) return qCmp;
+      return a.staff.name.toLowerCase().compareTo(b.staff.name.toLowerCase());
+    });
+    return previews;
+  }
+
   /// Computes live derived counts, busy/free staff, running-late flags,
   /// queue positions, status badges, and greedy ETAs for [now]'s `serviceDate`.
   static QueueSnapshot computeSnapshot({
@@ -151,10 +279,19 @@ class QueueEngine {
     for (final c in todayCustomers) {
       if (c.status != QueueStatus.active) continue;
       final staffId = c.assignedStaffId;
-      final node = nodesById[c.serviceNodeId];
-      final range = node != null ? ServiceTreeService.durationRange(node) : null;
-      final bestMin = range?.bestMin ?? 1;
-      final worstMin = range?.worstMin ?? bestMin;
+      final selections = c.effectiveServiceSelections;
+      var bestMin = 0;
+      var worstMin = 0;
+      for (final sel in selections) {
+        final node = nodesById[sel.serviceNodeId];
+        final range =
+            node != null ? ServiceTreeService.durationRange(node) : null;
+        bestMin += range?.bestMin ?? 1;
+        worstMin += range?.worstMin ?? (range?.bestMin ?? 1);
+      }
+      if (bestMin <= 0) bestMin = 1;
+      if (worstMin < bestMin) worstMin = bestMin;
+
       final started =
           c.startedAt != null ? DateTime.tryParse(c.startedAt!) : null;
       final startedMs = started?.millisecondsSinceEpoch ?? nowMs;
@@ -176,6 +313,17 @@ class QueueEngine {
         queuePosition: 0,
         canStart: false,
         isRunningLate: isLate,
+        selectionEstimates: [
+          for (final sel in selections)
+            ServiceSelectionEstimate(
+              serviceNodeId: sel.serviceNodeId,
+              status: QueueEtaStatus.estimated,
+              preferredStaffId: sel.preferredStaffId,
+              staffId: sel.assignedStaffId ?? staffId,
+              bestAt: DateTime.fromMillisecondsSinceEpoch(finishBestMs),
+              worstAt: DateTime.fromMillisecondsSinceEpoch(finishWorstMs),
+            ),
+        ],
         statusBadge: isLate ? 'Running late' : 'Serving',
       );
     }
@@ -197,66 +345,136 @@ class QueueEngine {
     for (var i = 0; i < waiting.length; i++) {
       final c = waiting[i];
       final position = i + 1;
+      final selections = c.effectiveServiceSelections;
+      final selEstimates = <ServiceSelectionEstimate>[];
+      var custReadyBestMs = nowMs;
+      var custReadyWorstMs = nowMs;
+      var hasMissingStaff = false;
 
-      final eligible = presentStaff.where((s) {
-        final canDo = isStaffEligibleForLeaf(
-          staff: s,
-          leafNodeId: c.serviceNodeId,
-          allNodes: nodes,
-          allPermissions: permissions,
+      String? primaryStaffId;
+      DateTime? primaryBestAt;
+      DateTime? primaryWorstAt;
+
+      for (var sIdx = 0; sIdx < selections.length; sIdx++) {
+        final sel = selections[sIdx];
+        final eligible = presentStaff.where((s) {
+          final canDo = isStaffEligibleForLeaf(
+            staff: s,
+            leafNodeId: sel.serviceNodeId,
+            allNodes: nodes,
+            allPermissions: permissions,
+          );
+          final prefOk =
+              sel.preferredStaffId == null || sel.preferredStaffId == s.id;
+          return canDo && prefOk;
+        }).toList();
+
+        if (eligible.isEmpty) {
+          hasMissingStaff = true;
+          selEstimates.add(
+            ServiceSelectionEstimate(
+              serviceNodeId: sel.serviceNodeId,
+              status: QueueEtaStatus.noEligibleStaff,
+              preferredStaffId: sel.preferredStaffId,
+            ),
+          );
+          continue;
+        }
+
+        // Greedy assignment: earliest worst-case finish, tie-break by best-case finish.
+        eligible.sort((a, b) {
+          final aWorst = (availWorst[a.id] ?? nowMs) > custReadyWorstMs
+              ? (availWorst[a.id] ?? nowMs)
+              : custReadyWorstMs;
+          final bWorst = (availWorst[b.id] ?? nowMs) > custReadyWorstMs
+              ? (availWorst[b.id] ?? nowMs)
+              : custReadyWorstMs;
+          final wCmp = aWorst.compareTo(bWorst);
+          if (wCmp != 0) return wCmp;
+          final aBest = (availBest[a.id] ?? nowMs) > custReadyBestMs
+              ? (availBest[a.id] ?? nowMs)
+              : custReadyBestMs;
+          final bBest = (availBest[b.id] ?? nowMs) > custReadyBestMs
+              ? (availBest[b.id] ?? nowMs)
+              : custReadyBestMs;
+          return aBest.compareTo(bBest);
+        });
+
+        final chosen = eligible.first;
+        final staffBest = availBest[chosen.id] ?? nowMs;
+        final staffWorst = availWorst[chosen.id] ?? nowMs;
+        final startBestMs =
+            staffBest > custReadyBestMs ? staffBest : custReadyBestMs;
+        final startWorstMs =
+            staffWorst > custReadyWorstMs ? staffWorst : custReadyWorstMs;
+
+        final node = nodesById[sel.serviceNodeId];
+        final range =
+            node != null ? ServiceTreeService.durationRange(node) : null;
+        final bestMin = range?.bestMin ?? 1;
+        final worstMin = range?.worstMin ?? bestMin;
+
+        final bestAt = DateTime.fromMillisecondsSinceEpoch(startBestMs);
+        final worstAt = DateTime.fromMillisecondsSinceEpoch(startWorstMs);
+
+        if (sIdx == 0) {
+          primaryStaffId = chosen.id;
+          primaryBestAt = bestAt;
+          primaryWorstAt = worstAt;
+        }
+
+        selEstimates.add(
+          ServiceSelectionEstimate(
+            serviceNodeId: sel.serviceNodeId,
+            status: QueueEtaStatus.estimated,
+            preferredStaffId: sel.preferredStaffId,
+            staffId: chosen.id,
+            bestAt: bestAt,
+            worstAt: worstAt,
+          ),
         );
-        final prefOk =
-            c.preferredStaffId == null || c.preferredStaffId == s.id;
-        return canDo && prefOk;
-      }).toList();
 
-      if (eligible.isEmpty) {
+        firstWaitingByStaff.putIfAbsent(chosen.id, () => c.id);
+        final endBestMs = startBestMs + bestMin * 60000;
+        final endWorstMs = startWorstMs + worstMin * 60000;
+        availBest[chosen.id] = endBestMs;
+        availWorst[chosen.id] = endWorstMs;
+        custReadyBestMs = endBestMs;
+        custReadyWorstMs = endWorstMs;
+      }
+
+      if (primaryStaffId == null) {
         estimates[c.id] = QueueEstimate(
           status: QueueEtaStatus.noEligibleStaff,
           queuePosition: position,
           canStart: false,
+          selectionEstimates: selEstimates,
           statusBadge: 'No eligible staff',
         );
         continue;
       }
 
-      // Greedy assignment: earliest worst-case finish, tie-break by best-case finish.
-      eligible.sort((a, b) {
-        final wCmp = (availWorst[a.id] ?? nowMs)
-            .compareTo(availWorst[b.id] ?? nowMs);
-        if (wCmp != 0) return wCmp;
-        return (availBest[a.id] ?? nowMs).compareTo(availBest[b.id] ?? nowMs);
-      });
-
-      final chosen = eligible.first;
-      final startBestMs = availBest[chosen.id] ?? nowMs;
-      final startWorstMs = availWorst[chosen.id] ?? nowMs;
-
-      final node = nodesById[c.serviceNodeId];
-      final range = node != null ? ServiceTreeService.durationRange(node) : null;
-      final bestMin = range?.bestMin ?? 1;
-      final worstMin = range?.worstMin ?? bestMin;
-
-      firstWaitingByStaff.putIfAbsent(chosen.id, () => c.id);
-      final canStart = !busyStaffIds.contains(chosen.id) &&
-          firstWaitingByStaff[chosen.id] == c.id;
+      final canStart = !busyStaffIds.contains(primaryStaffId) &&
+          firstWaitingByStaff[primaryStaffId] == c.id;
 
       if (canStart && nextCustomer == null) {
         nextCustomer = c;
       }
 
       estimates[c.id] = QueueEstimate(
-        status: QueueEtaStatus.estimated,
-        staffId: chosen.id,
-        bestAt: DateTime.fromMillisecondsSinceEpoch(startBestMs),
-        worstAt: DateTime.fromMillisecondsSinceEpoch(startWorstMs),
+        status: hasMissingStaff
+            ? QueueEtaStatus.noEligibleStaff
+            : QueueEtaStatus.estimated,
+        staffId: primaryStaffId,
+        bestAt: primaryBestAt,
+        worstAt: primaryWorstAt,
         queuePosition: position,
         canStart: canStart,
-        statusBadge: canStart ? 'Ready now' : 'Waiting',
+        selectionEstimates: selEstimates,
+        statusBadge: hasMissingStaff
+            ? 'No eligible staff'
+            : (canStart ? 'Ready now' : 'Waiting'),
       );
-
-      availBest[chosen.id] = startBestMs + bestMin * 60000;
-      availWorst[chosen.id] = startWorstMs + worstMin * 60000;
     }
 
     return QueueSnapshot(
@@ -273,42 +491,78 @@ class QueueEngine {
     );
   }
 
-  /// Registers a walk-in customer with a required name (E-002) and daily token
+  Future<List<QueueServiceSelection>> _validateSelections(
+    List<QueueServiceSelection> selections,
+  ) async {
+    if (selections.isEmpty) {
+      throw QueueException('Please select at least one service.');
+    }
+    final activeNodes = await _db.getServiceNodes();
+    final staffList = await _db.getStaff();
+    final perms = await _db.getPermissions();
+    final normalized = <QueueServiceSelection>[];
+
+    for (final sel in selections) {
+      final targetNode = activeNodes
+          .where((n) => n.id == sel.serviceNodeId && n.isLeaf)
+          .firstOrNull;
+      if (targetNode == null) {
+        throw QueueException('Please select valid final bookable service items.');
+      }
+      final prefId =
+          (sel.preferredStaffId == null || sel.preferredStaffId!.isEmpty)
+              ? null
+              : sel.preferredStaffId;
+      if (prefId != null) {
+        final pref = staffList.where((s) => s.id == prefId).firstOrNull;
+        if (pref == null ||
+            !isStaffEligibleForLeaf(
+              staff: pref,
+              leafNodeId: sel.serviceNodeId,
+              allNodes: activeNodes,
+              allPermissions: perms,
+            )) {
+          throw QueueException(
+            'Selected staff member cannot perform ${targetNode.name}.',
+          );
+        }
+      }
+      normalized.add(
+        QueueServiceSelection(
+          serviceNodeId: sel.serviceNodeId,
+          preferredStaffId: prefId,
+        ),
+      );
+    }
+    return normalized;
+  }
+
+  /// Registers a walk-in customer with a required name (E-002), 1+ services
+  /// with optional per-service preferred staff (`v1.3`), and a daily token
   /// partitioned by local `service_date` (E-009).
   Future<QueueCustomer> registerCustomer({
     required String businessId,
     required String name,
-    required String serviceNodeId,
+    String? serviceNodeId,
     String? preferredStaffId,
+    List<QueueServiceSelection>? serviceSelections,
     DateTime? now,
   }) async {
     final nameErr = Validators.requiredText(name, 'Customer name');
     if (nameErr != null) throw QueueException(nameErr);
 
-    final activeNodes = await _db.getServiceNodes();
-    final targetNode =
-        activeNodes.where((n) => n.id == serviceNodeId && n.isLeaf).firstOrNull;
-    if (targetNode == null) {
-      throw QueueException('Please select a final bookable service item.');
-    }
+    final rawSelections = (serviceSelections != null && serviceSelections.isNotEmpty)
+        ? serviceSelections
+        : (serviceNodeId != null && serviceNodeId.isNotEmpty
+            ? [
+                QueueServiceSelection(
+                  serviceNodeId: serviceNodeId,
+                  preferredStaffId: preferredStaffId,
+                ),
+              ]
+            : const <QueueServiceSelection>[]);
 
-    if (preferredStaffId != null && preferredStaffId.isNotEmpty) {
-      final staffList = await _db.getStaff();
-      final perms = await _db.getPermissions();
-      final pref =
-          staffList.where((s) => s.id == preferredStaffId).firstOrNull;
-      if (pref == null ||
-          !isStaffEligibleForLeaf(
-            staff: pref,
-            leafNodeId: serviceNodeId,
-            allNodes: activeNodes,
-            allPermissions: perms,
-          )) {
-        throw QueueException(
-          'Selected staff member cannot perform this service.',
-        );
-      }
-    }
+    final validated = await _validateSelections(rawSelections);
 
     final clock = now ?? DateTime.now();
     final serviceDate = formatServiceDate(clock);
@@ -331,11 +585,9 @@ class QueueEngine {
       tokenNumber: nextToken,
       tokenCode: formatTokenCode(nextToken),
       name: name.trim(),
-      serviceNodeId: serviceNodeId,
-      preferredStaffId:
-          (preferredStaffId == null || preferredStaffId.isEmpty)
-              ? null
-              : preferredStaffId,
+      serviceNodeId: validated.first.serviceNodeId,
+      preferredStaffId: validated.first.preferredStaffId,
+      serviceSelections: validated,
       status: QueueStatus.waiting,
       registeredAt: iso,
       updatedAt: iso,
@@ -343,6 +595,41 @@ class QueueEngine {
 
     await _db.saveQueueCustomer(customer);
     return customer;
+  }
+
+  /// Updates a waiting customer's selected services, per-service preferred staff,
+  /// and optionally name (`v1.3`).
+  Future<QueueCustomer> updateCustomer({
+    required String customerId,
+    String? newName,
+    required List<QueueServiceSelection> newSelections,
+    DateTime? now,
+  }) async {
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) {
+      throw QueueException('Customer record not found.');
+    }
+    if (existing.status != QueueStatus.waiting) {
+      throw QueueException('Only waiting customers can edit their booking.');
+    }
+
+    final resolvedName = newName == null ? existing.name : newName.trim();
+    final nameErr = Validators.requiredText(resolvedName, 'Customer name');
+    if (nameErr != null) throw QueueException(nameErr);
+
+    final validated = await _validateSelections(newSelections);
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updated = existing.copyWith(
+      name: resolvedName,
+      serviceNodeId: validated.first.serviceNodeId,
+      preferredStaffId: validated.first.preferredStaffId,
+      clearPreferredStaff: validated.first.preferredStaffId == null,
+      serviceSelections: validated,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
   }
 
   /// Changes a waiting customer's requested service (E-004).
@@ -370,13 +657,11 @@ class QueueEngine {
       throw QueueException('Please select a valid final service item.');
     }
 
-    var clearPref = false;
-    if (existing.preferredStaffId != null) {
+    String? keepPref = existing.preferredStaffId;
+    if (keepPref != null) {
       final staffList = await _db.getStaff();
       final perms = await _db.getPermissions();
-      final pref = staffList
-          .where((s) => s.id == existing.preferredStaffId)
-          .firstOrNull;
+      final pref = staffList.where((s) => s.id == keepPref).firstOrNull;
       if (pref == null ||
           !isStaffEligibleForLeaf(
             staff: pref,
@@ -384,18 +669,20 @@ class QueueEngine {
             allNodes: activeNodes,
             allPermissions: perms,
           )) {
-        clearPref = true;
+        keepPref = null;
       }
     }
 
-    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
-    final updated = existing.copyWith(
-      serviceNodeId: newServiceNodeId,
-      clearPreferredStaff: clearPref,
-      updatedAt: iso,
+    return updateCustomer(
+      customerId: customerId,
+      newSelections: [
+        QueueServiceSelection(
+          serviceNodeId: newServiceNodeId,
+          preferredStaffId: keepPref,
+        ),
+      ],
+      now: now,
     );
-    await _db.saveQueueCustomer(updated);
-    return updated;
   }
 
   /// Starts service for a waiting customer (E-011).

@@ -204,7 +204,7 @@ class StaffService {
     final inUse = queue.any(
       (c) =>
           (c.status == QueueStatus.waiting || c.status == QueueStatus.active) &&
-          (c.assignedStaffId == staffId || c.preferredStaffId == staffId),
+          c.referencesStaff(staffId),
     );
     if (inUse) {
       throw StaffException(

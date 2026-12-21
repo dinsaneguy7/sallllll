@@ -368,10 +368,27 @@ class _QueueListPanel extends StatelessWidget {
               itemBuilder: (context, index) {
                 final c = activeAndWaiting[index];
                 final est = snapshot.estimates[c.id];
-                final path = ServiceTreeService.fullPath(
-                  controller.serviceNodes,
-                  c.serviceNodeId,
-                );
+                final selections = c.effectiveServiceSelections;
+                final serviceLines = <String>[
+                  for (var i = 0; i < selections.length; i++)
+                    () {
+                      final sel = selections[i];
+                      final path = ServiceTreeService.fullPath(
+                        controller.serviceNodes,
+                        sel.serviceNodeId,
+                      );
+                      final selEst = (est != null &&
+                              i < est.selectionEstimates.length)
+                          ? est.selectionEstimates[i]
+                          : null;
+                      final stId = c.status == QueueStatus.active
+                          ? (sel.assignedStaffId ?? c.assignedStaffId)
+                          : (selEst?.staffId ?? sel.preferredStaffId);
+                      final stName =
+                          stId != null ? staffById[stId]?.name : null;
+                      return stName == null ? path : '$path • $stName';
+                    }(),
+                ];
                 final assignedName = c.status == QueueStatus.active
                     ? (staffById[c.assignedStaffId]?.name ?? 'Unassigned')
                     : (est?.staffId != null
@@ -385,7 +402,7 @@ class _QueueListPanel extends StatelessWidget {
                 return _QueueRowCard(
                   customer: c,
                   estimate: est,
-                  servicePath: path,
+                  serviceLines: serviceLines,
                   staffName: assignedName,
                   etaLabel: etaLabel,
                   onStart: () => _runAction(
@@ -464,7 +481,7 @@ class _QueueRowCard extends StatelessWidget {
   const _QueueRowCard({
     required this.customer,
     required this.estimate,
-    required this.servicePath,
+    required this.serviceLines,
     required this.staffName,
     required this.etaLabel,
     required this.onStart,
@@ -475,7 +492,7 @@ class _QueueRowCard extends StatelessWidget {
 
   final QueueCustomer customer;
   final QueueEstimate? estimate;
-  final String servicePath;
+  final List<String> serviceLines;
   final String? staffName;
   final String etaLabel;
   final VoidCallback onStart;
@@ -549,10 +566,14 @@ class _QueueRowCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Text(
-            servicePath,
-            style: const TextStyle(fontSize: 12.5, color: Color(0xFF52605A)),
-          ),
+          for (final line in serviceLines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                line,
+                style: const TextStyle(fontSize: 12.5, color: Color(0xFF52605A)),
+              ),
+            ),
           const SizedBox(height: 4),
           Wrap(
             spacing: 10,
@@ -587,9 +608,10 @@ class _QueueRowCard extends StatelessWidget {
                   onPressed: canStart ? onStart : null,
                   child: const Text('Start'),
                 ),
-                OutlinedButton(
+                OutlinedButton.icon(
                   onPressed: onChangeService,
-                  child: const Text('Change Service'),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('Edit'),
                 ),
                 TextButton(
                   onPressed: onLeft,

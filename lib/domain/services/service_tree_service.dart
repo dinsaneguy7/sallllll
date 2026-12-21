@@ -284,7 +284,7 @@ class ServiceTreeService {
     final inUse = queue.any(
       (c) =>
           (c.status == QueueStatus.waiting || c.status == QueueStatus.active) &&
-          deleteIds.contains(c.serviceNodeId),
+          deleteIds.any(c.usesServiceNode),
     );
     if (inUse) {
       throw ServiceTreeException(
