@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app.dart';
 import '../../domain/services/staff_service.dart';
+import '../auth/admin_login_screen.dart';
 import 'staff_status_screen.dart';
 
 /// Offline Staff Login using auto-generated Staff ID (e.g. `S-01`) + password.
@@ -186,6 +187,26 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final unlocked = await Navigator.push<bool>(
+                              context,
+                              MaterialPageRoute<bool>(
+                                builder: (_) => const AdminLoginScreen(
+                                  returnToCaller: true,
+                                ),
+                              ),
+                            );
+                            if (unlocked == true && context.mounted) {
+                              Navigator.pop(context);
+                            }
+                          },
+                          icon: const Icon(
+                            Icons.admin_panel_settings_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Owner? Unlock with PIN'),
+                        ),
                         TextButton(
                           onPressed: () => Navigator.pop(context),
                           child: const Text('Back to Dashboard'),

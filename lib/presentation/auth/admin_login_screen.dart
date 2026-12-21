@@ -7,7 +7,12 @@ import '../../core/validation/validators.dart';
 import '../../domain/services/auth_service.dart';
 
 class AdminLoginScreen extends StatefulWidget {
-  const AdminLoginScreen({super.key});
+  const AdminLoginScreen({super.key, this.returnToCaller = false});
+
+  /// When true, pops back to the caller with `true` on success (e.g. unlocking
+  /// staff status toggles directly on the Owner Dashboard) instead of pushing
+  /// [AppRoutes.setupHub].
+  final bool returnToCaller;
 
   @override
   State<AdminLoginScreen> createState() => _AdminLoginScreenState();
@@ -45,11 +50,15 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       await controller.login(ownerId: ownerId, pin: _pinCtrl.text);
       _pinCtrl.clear();
       if (!mounted) return;
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        AppRoutes.setupHub,
-        (route) => route.isFirst,
-      );
+      if (widget.returnToCaller) {
+        Navigator.pop(context, true);
+      } else {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.setupHub,
+          (route) => route.isFirst,
+        );
+      }
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } finally {
@@ -194,7 +203,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                         const SizedBox(height: 8),
                         TextButton(
                           onPressed: () => Navigator.pop(context),
-                          child: const Text('Back to Welcome'),
+                          child: Text(
+                            widget.returnToCaller
+                                ? 'Cancel'
+                                : 'Back to Welcome',
+                          ),
                         ),
                       ],
                     ),

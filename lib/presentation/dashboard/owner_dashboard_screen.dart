@@ -6,6 +6,7 @@ import '../../domain/models/models.dart';
 import '../../domain/services/app_controller.dart';
 import '../../domain/services/queue_engine.dart';
 import '../../domain/services/service_tree_service.dart';
+import '../auth/admin_login_screen.dart';
 import '../kiosk/customer_kiosk_screen.dart';
 import '../staff/staff_login_screen.dart';
 
@@ -151,6 +152,26 @@ class OwnerDashboardScreen extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
+                    if (!controller.isLoggedIn) ...[
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<bool>(
+                              builder: (_) => const AdminLoginScreen(
+                                returnToCaller: true,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.lock_open_rounded, size: 16),
+                        label: const Text('Owner Unlock'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     Text(
                       '${snapshot.presentStaff.length}/${controller.staffList.length} present',
                       style: const TextStyle(
@@ -201,14 +222,25 @@ class OwnerDashboardScreen extends StatelessWidget {
                         togglesUnlocked: controller.isLoggedIn,
                         onAttendanceChanged: (status) async {
                           if (!controller.isLoggedIn) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => StaffLoginScreen(
-                                  initialStaffCode: staff.staffCode,
+                            if (controller.isOwnerStaff(staff.id)) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<bool>(
+                                  builder: (_) => const AdminLoginScreen(
+                                    returnToCaller: true,
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
+                            } else {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => StaffLoginScreen(
+                                    initialStaffCode: staff.staffCode,
+                                  ),
+                                ),
+                              );
+                            }
                             return;
                           }
                           try {

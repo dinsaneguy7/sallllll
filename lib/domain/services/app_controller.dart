@@ -86,6 +86,20 @@ class AppController extends ChangeNotifier {
       _pendingBusinessId = business!.id;
     }
     owners = await db.getOwners();
+    final allStaff = await db.getStaff(includeInactive: true);
+    final mutableAll = List<Staff>.from(allStaff);
+    for (var i = 0; i < mutableAll.length; i++) {
+      final s = mutableAll[i];
+      if ((s.staffCode ?? '').trim().isEmpty) {
+        final code = StaffService.nextStaffCode(mutableAll);
+        final updated = s.copyWith(
+          staffCode: code,
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+        );
+        await db.saveStaff(updated);
+        mutableAll[i] = updated;
+      }
+    }
     staffList = await db.getStaff();
     serviceNodes = await db.getServiceNodes();
     serviceNodeImages = await db.getServiceNodeImages();

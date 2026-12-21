@@ -2,6 +2,7 @@ import '../../core/db/app_database.dart';
 import '../../core/security/pin_hasher.dart';
 import '../../core/validation/validators.dart';
 import '../models/models.dart';
+import 'staff_service.dart';
 
 class AuthException implements Exception {
   AuthException(this.message);
@@ -75,6 +76,8 @@ class AuthService {
 
     String? linkedStaffId;
     if (servesCustomers) {
+      final allStaff = await _db.getStaff(includeInactive: true);
+      final staffCode = StaffService.nextStaffCode(allStaff);
       linkedStaffId = _newId('stf');
       await _db.saveStaff(
         Staff(
@@ -82,6 +85,7 @@ class AuthService {
           businessId: businessId,
           name: name.trim(),
           phone: phone.trim(),
+          staffCode: staffCode,
           providesAll: false,
           attendanceStatus: 'in',
           isActive: true,

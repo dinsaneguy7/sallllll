@@ -1,5 +1,7 @@
 # KioskKhata — Project Context & Domain Spec (`CONTEXT.md`)
 
+> **Schema Version:** `v1.2` | **Last Updated:** 2026-12-21
+
 ## 1. Overview
 **KioskKhata** is an on-site, **100% offline** walk-in queue and staff management system for service businesses such as salons, grooming shops, and clinics. Everything runs locally on a single shop device with no cloud server or internet requirement.
 
@@ -16,7 +18,7 @@ The owner configures the business, services, and staff once. Walk-in customers t
 | Role | Responsibilities | Auth / Identity |
 |---|---|---|
 | **Owner / Admin** (1 or more) | Sets up business, services, staff; activates live mode; monitors dashboard; sets staff attendance; marks services started/completed/left. Can optionally also be a serving staff member. | 4–6 digit PIN (stored hashed) |
-| **Staff** | Performs assigned final service items during configured shifts. Attendance status: `present`, `break`, or `leave`. | Name, 10-digit mobile, optional shift |
+| **Staff** | Performs assigned final service items during configured shifts. Attendance status: `in` (present), `break`, or `leave`. Can sign in offline with auto-generated Staff ID (`S-01`, `S-02`, ...) and password to update their own status (`v1.2`). | Auto-generated `staff_code` + hashed password, name, 10-digit mobile, optional shift |
 | **Walk-in Customer** | Self-registers at the kiosk; picks service & optional preferred staff; receives token & wait estimate; may change requested service while waiting. | Name + daily token (e.g., `T-004`) |
 
 ## 4. Setup Flow (Entry & Phase 1 Scope)
@@ -31,7 +33,7 @@ The owner configures the business, services, and staff once. Walk-in customers t
    - Each staff member with their assigned services.
    - Each final service item with the staff members who can perform it.
    - Readiness checks (blocking red errors vs amber warnings, e.g., uncovered services, shifts outside opening hours).
-6. **Go Live:** Confirm with Owner PIN; kiosk opens for self-service and owner dashboard starts.
+6. **Go Live (`v1.2`):** Confirm with Owner PIN. Once live (`is_live = 1`), the app opens directly into the **Owner Dashboard** without requiring a PIN; accessing **Setup Hub** requires the Owner PIN. Staff can sign in via **Staff Login** (`staff_code` + password) to change their own `in` / `break` / `leave` status.
 
 ## 5. Service Tree Rules
 Every node answers two questions:
@@ -96,9 +98,9 @@ Quick to read on a phone. **No charts, no revenue, no reports.**
   - Free: list of services they can perform, waiting count for this staff.
   - Non-present staff (break/leave/off-shift) are hidden from the floor list.
 - **Waiting queue:** Next customer prominent, next few below, toggle for full queue. Each row shows token, name, full service path, preferred staff (if any), queue position, expected turn (relative + clock), and status.
-- **Controls:** Owner can change staff attendance (`present`, `break`, `leave`) and trigger `Start` / `Done` / `Left`.
+- **Controls:** Owner mode unlocks staff attendance toggles (`in`, `break`, `leave`) and Setup Hub (PIN-gated). When not signed in as Owner, direct dashboard staff toggles are locked; staff update their own status via `Staff Login` (`v1.2`). `New Customer` opens the Customer Kiosk (`SC-010`).
 
-## 10. Deferred / Out of Scope (v1.0)
+## 10. Deferred / Out of Scope (v1.2)
 The following are intentionally **not** designed yet and must not be added to v1.0 schema/UI until explicitly requested:
 - Staff payments, salaries, and commission rules
 - Customer billing, discounts, taxes, and receipts

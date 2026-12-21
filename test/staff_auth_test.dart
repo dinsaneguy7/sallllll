@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiosk_khata/core/db/app_database.dart';
+import 'package:kiosk_khata/domain/models/models.dart';
+import 'package:kiosk_khata/domain/services/app_controller.dart';
+import 'package:kiosk_khata/domain/services/auth_service.dart';
 import 'package:kiosk_khata/domain/services/staff_service.dart';
 
 void main() {
@@ -121,6 +124,50 @@ void main() {
         ),
         throwsA(isA<StaffException>()),
       );
+    });
+
+    test('E-014: owner-linked staff receives auto-generated staff_code',
+        () async {
+      final authSvc = AuthService(db);
+      final owner = await authSvc.registerOwner(
+        businessId: 'biz_1',
+        name: 'Sita Owner',
+        phone: '9800000099',
+        address: 'Main Road',
+        pin: '1234',
+        confirmPin: '1234',
+        servesCustomers: true,
+      );
+
+      expect(owner.staffId, isNotNull);
+      final allStaff = await db.getStaff();
+      final ownerStaff =
+          allStaff.where((s) => s.id == owner.staffId).firstOrNull;
+      expect(ownerStaff, isNotNull);
+      expect(ownerStaff!.staffCode, 'S-01');
+    });
+
+    test('E-014: AppController.refresh backfills missing staff_code', () async {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      await db.saveStaff(
+        Staff(
+          id: 'stf_legacy',
+          businessId: 'biz_1',
+          name: 'Legacy Owner Staff',
+          phone: '9800000088',
+          providesAll: false,
+          attendanceStatus: 'in',
+          isActive: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        ),
+      );
+
+      final controller = await AppController.initialize(db);
+      expect(controller.staffList, hasLength(1));
+      expect(controller.staffList.first.staffCode, 'S-01');
+      final persisted = await db.getStaff();
+      expect(persisted.first.staffCode, 'S-01');
     });
   });
 }

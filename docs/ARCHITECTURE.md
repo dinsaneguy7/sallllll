@@ -1,6 +1,6 @@
 # KioskKhata — System Architecture & Database Schema (`ARCHITECTURE.md`)
 
-> **Schema Version:** `v1.0` | **Last Updated:** 2026-12-19
+> **Schema Version:** `v1.2` | **Last Updated:** 2026-12-21
 > When concepts or workflows change, update this file, bump the schema version, and log the change in [STRUCTURAL_CHANGES.md](STRUCTURAL_CHANGES.md).
 
 ---
@@ -113,7 +113,7 @@ sequenceDiagram
 
 ---
 
-## 4. Database Entity-Relationship Diagram (`v1.0`)
+## 4. Database Entity-Relationship Diagram (`v1.2`)
 
 ```mermaid
 erDiagram
@@ -125,6 +125,7 @@ erDiagram
 
     owners |o--o| staff : "optionally linked as"
     service_nodes |o--o{ service_nodes : "parent of"
+    service_nodes ||--o{ service_node_images : "displays"
 
     staff ||--o{ staff_service_permissions : "can perform"
     service_nodes ||--o{ staff_service_permissions : "leaf item assigned"
@@ -164,8 +165,11 @@ erDiagram
     staff {
         text id PK
         text business_id FK
+        text staff_code
         text name
         text phone
+        text password_hash
+        text password_salt
         text shift_start
         text shift_end
         integer provides_all
@@ -184,6 +188,7 @@ erDiagram
         integer same_price
         integer common_price
         integer own_price
+        integer same_visuals
         text time_type
         integer duration_min
         integer min_min
@@ -191,6 +196,16 @@ erDiagram
         integer buffer_min
         integer sort_order
         integer is_active
+    }
+
+    service_node_images {
+        text id PK
+        text service_node_id FK
+        text source_type
+        text source_url
+        text cached_base64
+        integer sort_order
+        text created_at
     }
 
     staff_service_permissions {
@@ -226,7 +241,7 @@ erDiagram
 
 ---
 
-## 5. Canonical SQLite Schema DDL (`v1.0`)
+## 5. Canonical SQLite Schema DDL (`v1.2`)
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -254,8 +269,11 @@ CREATE TABLE businesses (
 CREATE TABLE staff (
     id                TEXT PRIMARY KEY,
     business_id       TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+    staff_code        TEXT,                -- auto-generated e.g. 'S-01' (v1.2, nullable for legacy rows)
     name              TEXT NOT NULL CHECK (length(trim(name)) > 0),
     phone             TEXT NOT NULL CHECK (phone GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'),
+    password_hash     TEXT,                -- salted HMAC-SHA256 hash (v1.2, nullable)
+    password_salt     TEXT,                -- salt for password_hash (v1.2, nullable)
     shift_start       TEXT,                -- NULL = business open_time
     shift_end         TEXT,                -- NULL = business close_time
     provides_all      INTEGER NOT NULL DEFAULT 0 CHECK (provides_all IN (0, 1)),
@@ -293,6 +311,7 @@ CREATE TABLE service_nodes (
     same_price    INTEGER CHECK (same_price IN (0, 1)),          -- used when has_children = 1
     common_price  INTEGER CHECK (common_price IS NULL OR common_price > 0), -- integer minor/base units
     own_price     INTEGER CHECK (own_price IS NULL OR own_price > 0),
+    same_visuals  INTEGER NOT NULL DEFAULT 0 CHECK (same_visuals IN (0, 1)), -- v1.1 visual inheritance
     time_type     TEXT CHECK (time_type IN ('fixed', 'dynamic')), -- required when has_children = 0
     duration_min  INTEGER CHECK (duration_min IS NULL OR duration_min > 0),
     min_min       INTEGER CHECK (min_min IS NULL OR min_min > 0),
@@ -326,6 +345,16 @@ CREATE TABLE staff_service_permissions (
 );
 -- Note: Application layer & trigger enforce that service_node_id points to a node with has_children = 0.
 
+CREATE TABLE service_node_images (
+    id              TEXT PRIMARY KEY,
+    service_node_id TEXT NOT NULL REFERENCES service_nodes(id) ON DELETE CASCADE,
+    source_type     TEXT NOT NULL CHECK (source_type IN ('upload', 'url')),
+    source_url      TEXT,
+    cached_base64   TEXT,
+    sort_order      INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL
+);
+
 CREATE TABLE daily_counters (
     business_id       TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
     service_date      TEXT NOT NULL,       -- 'YYYY-MM-DD' local shop date
@@ -358,7 +387,11 @@ CREATE INDEX idx_staff_business    ON staff (business_id, is_active, attendance_
 CREATE INDEX idx_perm_service      ON staff_service_permissions (service_node_id);
 ```
 
-### Mapping from Prototype `localStorage['kk']` → Relational `v1.0`
+### Note on Runtime Adapter (`v1.2`)
+- Live Flutter runtime currently uses `LocalDatabase` (`shared_preferences` JSON tables matching `v1.2` including `kk_service_node_images`, `kk_daily_counters`, `kk_queue_customers`, and nullable `staff_code`/`password_hash`/`password_salt` on `staff`).
+- Live store (`is_live = 1`) auto-opens `OwnerDashboardScreen` without PIN; Setup Hub remains PIN-gated, and Staff self-service status toggles use `StaffLoginScreen` + `StaffStatusScreen`.
+
+### Mapping from Prototype `localStorage['kk']` → Relational `v1.2`
 | Prototype Key (`KioskKhata.html`) | Normalized Table / Column | Notes |
 |---|---|---|
 | `S.biz` (`name, loc, tel, open, close, wk`) | `businesses` | `wk` → `off_days_json` |
