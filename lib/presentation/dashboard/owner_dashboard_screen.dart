@@ -10,7 +10,7 @@ import '../kiosk/customer_kiosk_screen.dart';
 
 /// Mockup-inspired Owner Dashboard (no face scan, no camera, no payment):
 /// - Top rounded Queue List panel with live derived counts & queue rows
-/// - Prominent "New Customer" button (intentionally not wired yet)
+/// - Prominent "New Customer" button wired to the Customer Kiosk flow
 /// - 2-column color-coded Staff Status grid with quick attendance controls
 class OwnerDashboardScreen extends StatelessWidget {
   const OwnerDashboardScreen({super.key});
@@ -82,20 +82,12 @@ class OwnerDashboardScreen extends StatelessWidget {
                   controller: controller,
                 ),
                 const SizedBox(height: 14),
-                // Prominent "New Customer" button — intentionally not functional yet.
+                // Prominent "New Customer" shortcut to the Customer Kiosk flow.
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: () {
-                      // Intentionally not wired yet per Phase 2 task instructions.
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'New Customer button is not active yet.',
-                          ),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
+                      Navigator.pushNamed(context, AppRoutes.kiosk);
                     },
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 15),

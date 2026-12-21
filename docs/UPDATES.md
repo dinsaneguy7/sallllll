@@ -17,3 +17,6 @@
 - `2026-12-20` — Added `dbschema.md` documenting schema `v1.0` (ER diagram, table definitions, `SharedPreferences` keys, canonical SQLite DDL, derived fields, and extension hooks).
 - `2026-12-20` — Implemented **Service Visuals (`v1.1` / `SC-008`)**: `same_visuals` inheritance, `service_node_images` table, upload + URL offline caching (`image_picker`, `http`), `ServiceImageThumbnail`, gallery UI, and unit tests.
 - `2026-12-20` — Implemented **Phase 2 (`SC-009`)**: Go Live PIN gate, `QueueEngine` (off-days/overnight shifts, greedy ETA, daily partitioning, `changeService`, start guard, `E-007b` delete guards), Customer Kiosk with `ServiceImageThumbnail`, mockup-inspired Owner Dashboard (no dummy data, placeholder `New Customer` button, 2-column Staff Status grid), and `test/queue_engine_test.dart`. Closed `E-002`, `E-004`, `E-005`, `E-007b`, `E-009`–`E-012`.
+
+- `2026-12-20`: Fixed `package:kioskkhata` → `package:kiosk_khata` imports in `test/queue_engine_test.dart` (`ea8888c`); Phase 2 (`SC-009`) verified green in CI run `50584281778` (`kioskkhata-web-releasev0.001.06`, `kioskkhata-android-debug-releasev0.001.06`).
+- `2026-12-21` — Wired Owner Dashboard `New Customer` shortcut to `AppRoutes.kiosk` (`SC-010`).
