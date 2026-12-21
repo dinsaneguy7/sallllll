@@ -19,9 +19,11 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
   final _shiftStartCtrl = TextEditingController();
   final _shiftEndCtrl = TextEditingController();
   bool _providesAll = false;
+  bool _obscurePassword = true;
   bool _saving = false;
   String? _error;
 
@@ -42,6 +44,7 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
+    _passwordCtrl.dispose();
     _shiftStartCtrl.dispose();
     _shiftEndCtrl.dispose();
     super.dispose();
@@ -78,6 +81,7 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
         existingId: widget.existingStaff?.id,
         name: _nameCtrl.text,
         phone: _phoneCtrl.text,
+        password: _passwordCtrl.text,
         shiftStart: _shiftStartCtrl.text,
         shiftEnd: _shiftEndCtrl.text,
         providesAll: _providesAll,
@@ -125,9 +129,36 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
                       ),
                       const SizedBox(height: 16),
                     ],
-                    const Text(
-                      'No login account or PIN is created for staff members.',
-                      style: TextStyle(fontSize: 13, color: Color(0xFF5D6B65)),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF5F3),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFB7DCD6)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.badge_outlined,
+                            color: Color(0xFF0F766E),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              isEditing &&
+                                      (widget.existingStaff!.staffCode ?? '')
+                                          .isNotEmpty
+                                  ? 'Staff ID: ${widget.existingStaff!.staffCode}'
+                                  : 'Staff ID will be auto-generated (e.g. S-01) when saved.',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF0F514B),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 14),
                     TextFormField(
@@ -148,6 +179,36 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
                         labelText: 'Mobile Number (10 digits) *',
                       ),
                       validator: Validators.phone10,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _passwordCtrl,
+                      obscureText: _obscurePassword,
+                      decoration: InputDecoration(
+                        labelText: isEditing
+                            ? 'Reset Staff Password (Optional)'
+                            : 'Staff Password (min 4 chars)',
+                        hintText: isEditing && widget.existingStaff!.hasPassword
+                            ? 'Leave blank to keep current password'
+                            : 'Used for Staff Login & status updates',
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                          ),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                        ),
+                      ),
+                      validator: (v) {
+                        final t = (v ?? '').trim();
+                        if (t.isNotEmpty && t.length < 4) {
+                          return 'Password must be at least 4 characters.';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 14),
                     Row(

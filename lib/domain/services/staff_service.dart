@@ -1,4 +1,5 @@
 import '../../core/db/app_database.dart';
+import '../../core/security/pin_hasher.dart';
 import '../../core/validation/validators.dart';
 import '../models/models.dart';
 import 'service_tree_service.dart';
@@ -51,11 +52,29 @@ class StaffService {
         .toSet();
   }
 
+  /// Generates the next sequential Staff ID like `S-01`, `S-02`, ...
+  static String nextStaffCode(List<Staff> existingStaff) {
+    var maxNum = 0;
+    final pattern = RegExp(r'^S-(\d+)$', caseSensitive: false);
+    for (final s in existingStaff) {
+      final code = s.staffCode;
+      if (code == null) continue;
+      final match = pattern.firstMatch(code.trim());
+      if (match != null) {
+        final n = int.tryParse(match.group(1)!) ?? 0;
+        if (n > maxNum) maxNum = n;
+      }
+    }
+    final next = maxNum + 1;
+    return 'S-${next.toString().padLeft(2, '0')}';
+  }
+
   Future<Staff> saveStaff({
     String? existingId,
     required String businessId,
     required String name,
     required String phone,
+    String? password,
     String? shiftStart,
     String? shiftEnd,
     required bool providesAll,
@@ -69,6 +88,11 @@ class StaffService {
     final shiftErr = Validators.staffShift(shiftStart, shiftEnd);
     if (shiftErr != null) throw StaffException(shiftErr);
 
+    final trimmedPassword = (password ?? '').trim();
+    if (trimmedPassword.isNotEmpty && trimmedPassword.length < 4) {
+      throw StaffException('Staff password must be at least 4 characters.');
+    }
+
     final existingList = await _db.getStaff(includeInactive: true);
     final existing = existingId == null
         ? null
@@ -77,11 +101,26 @@ class StaffService {
     final sStart = (shiftStart ?? '').trim();
     final sEnd = (shiftEnd ?? '').trim();
 
+    final staffCode = (existing?.staffCode != null &&
+            existing!.staffCode!.trim().isNotEmpty)
+        ? existing.staffCode!.trim().toUpperCase()
+        : nextStaffCode(existingList);
+
+    String? passwordHash = existing?.passwordHash;
+    String? passwordSalt = existing?.passwordSalt;
+    if (trimmedPassword.isNotEmpty) {
+      passwordSalt = PinHasher.generateSalt();
+      passwordHash = PinHasher.hashPin(trimmedPassword, passwordSalt);
+    }
+
     final staff = Staff(
       id: existingId ?? 'stf_${DateTime.now().microsecondsSinceEpoch}',
       businessId: businessId,
       name: name.trim(),
       phone: phone.trim(),
+      staffCode: staffCode,
+      passwordHash: passwordHash,
+      passwordSalt: passwordSalt,
       shiftStart: sStart.isEmpty ? null : sStart,
       shiftEnd: sEnd.isEmpty ? null : sEnd,
       providesAll: providesAll,
@@ -94,6 +133,37 @@ class StaffService {
     await _db.saveStaff(staff);
     if (providesAll) {
       await _db.replaceStaffPermissions(staff.id, const []);
+    }
+    return staff;
+  }
+
+  Future<Staff> authenticateStaff({
+    required String staffCode,
+    required String password,
+  }) async {
+    final code = staffCode.trim().toUpperCase();
+    final pwd = password.trim();
+    if (code.isEmpty) {
+      throw StaffException('Please enter your Staff ID (e.g. S-01).');
+    }
+    if (pwd.isEmpty) {
+      throw StaffException('Please enter your password.');
+    }
+
+    final activeStaff = await _db.getStaff();
+    final staff = activeStaff
+        .where((s) => (s.staffCode ?? '').trim().toUpperCase() == code)
+        .firstOrNull;
+    if (staff == null) {
+      throw StaffException('Staff ID "$code" not found.');
+    }
+    if (!staff.hasPassword) {
+      throw StaffException(
+        'No password set for $code yet. Ask the owner to set one in Staff Setup.',
+      );
+    }
+    if (!PinHasher.verifyPin(pwd, staff.passwordSalt!, staff.passwordHash!)) {
+      throw StaffException('Incorrect password for $code.');
     }
     return staff;
   }

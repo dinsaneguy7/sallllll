@@ -7,11 +7,14 @@ import '../../domain/services/app_controller.dart';
 import '../../domain/services/queue_engine.dart';
 import '../../domain/services/service_tree_service.dart';
 import '../kiosk/customer_kiosk_screen.dart';
+import '../staff/staff_login_screen.dart';
 
 /// Mockup-inspired Owner Dashboard (no face scan, no camera, no payment):
+/// - Opens directly without PIN when the store is live
 /// - Top rounded Queue List panel with live derived counts & queue rows
-/// - Prominent "New Customer" button wired to the Customer Kiosk flow
-/// - 2-column color-coded Staff Status grid with quick attendance controls
+/// - Prominent "New Customer" shortcut + "Staff Login" button
+/// - Setup Hub remains gated behind Owner PIN
+/// - 2-column color-coded Staff Status grid (direct toggles locked unless Owner is logged in)
 class OwnerDashboardScreen extends StatelessWidget {
   const OwnerDashboardScreen({super.key});
 
@@ -49,22 +52,26 @@ class OwnerDashboardScreen extends StatelessWidget {
             icon: const Icon(Icons.refresh_rounded),
           ),
           IconButton(
-            tooltip: 'Setup Hub',
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.setupHub),
-            icon: const Icon(Icons.settings_outlined),
-          ),
-          IconButton(
-            tooltip: 'Logout',
+            tooltip: controller.isLoggedIn ? 'Setup Hub' : 'Owner Setup (PIN)',
             onPressed: () {
-              controller.logout();
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                AppRoutes.welcome,
-                (_) => false,
-              );
+              if (controller.isLoggedIn) {
+                Navigator.pushNamed(context, AppRoutes.setupHub);
+              } else {
+                Navigator.pushNamed(context, AppRoutes.login);
+              }
             },
-            icon: const Icon(Icons.logout_rounded),
+            icon: Icon(
+              controller.isLoggedIn
+                  ? Icons.settings_outlined
+                  : Icons.lock_outline_rounded,
+            ),
           ),
+          if (controller.isLoggedIn)
+            IconButton(
+              tooltip: 'Lock Owner Mode',
+              onPressed: controller.logout,
+              icon: const Icon(Icons.logout_rounded),
+            ),
         ],
       ),
       body: SafeArea(
@@ -82,28 +89,55 @@ class OwnerDashboardScreen extends StatelessWidget {
                   controller: controller,
                 ),
                 const SizedBox(height: 14),
-                // Prominent "New Customer" shortcut to the Customer Kiosk flow.
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pushNamed(context, AppRoutes.kiosk);
-                    },
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                // Prominent "New Customer" + "Staff Login" shortcuts.
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: FilledButton.icon(
+                        onPressed: () {
+                          Navigator.pushNamed(context, AppRoutes.kiosk);
+                        },
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: const Icon(Icons.person_add_alt_1_rounded),
+                        label: const Text(
+                          'New Customer',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ),
-                    icon: const Icon(Icons.person_add_alt_1_rounded),
-                    label: const Text(
-                      'New Customer',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pushNamed(context, AppRoutes.staffLogin);
+                        },
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: const Icon(Icons.badge_outlined),
+                        label: const Text(
+                          'Staff Login',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
                 const SizedBox(height: 22),
                 // 2-column color-coded Staff Status Grid
@@ -164,7 +198,19 @@ class OwnerDashboardScreen extends StatelessWidget {
                         isPresent: isPresent,
                         activeCustomer: activeCust,
                         isRunningLate: activeEst?.isRunningLate ?? false,
+                        togglesUnlocked: controller.isLoggedIn,
                         onAttendanceChanged: (status) async {
+                          if (!controller.isLoggedIn) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => StaffLoginScreen(
+                                  initialStaffCode: staff.staffCode,
+                                ),
+                              ),
+                            );
+                            return;
+                          }
                           try {
                             await controller.setStaffAttendance(
                               staffId: staff.id,
@@ -542,6 +588,7 @@ class _StaffStatusCard extends StatelessWidget {
     required this.isPresent,
     required this.activeCustomer,
     required this.isRunningLate,
+    required this.togglesUnlocked,
     required this.onAttendanceChanged,
   });
 
@@ -550,6 +597,7 @@ class _StaffStatusCard extends StatelessWidget {
   final bool isPresent;
   final QueueCustomer? activeCustomer;
   final bool isRunningLate;
+  final bool togglesUnlocked;
   final ValueChanged<String> onAttendanceChanged;
 
   @override
@@ -630,52 +678,92 @@ class _StaffStatusCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            staff.usesBusinessHours
-                ? 'Store hours'
-                : '${staff.shiftStart}–${staff.shiftEnd}',
+            [
+              if ((staff.staffCode ?? '').isNotEmpty) staff.staffCode!,
+              staff.usesBusinessHours
+                  ? 'Store hours'
+                  : '${staff.shiftStart}–${staff.shiftEnd}',
+            ].join(' • '),
             style: const TextStyle(fontSize: 11.5, color: Color(0xFF4B5563)),
+            overflow: TextOverflow.ellipsis,
           ),
           const Spacer(),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              for (final st in const ['in', 'break', 'leave'])
+              if (!togglesUnlocked)
                 Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: st == 'leave' ? 0 : 4),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => onAttendanceChanged(st),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: staff.attendanceStatus == st
-                              ? dotColor
-                              : Colors.white.withValues(alpha: 0.75),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => onAttendanceChanged(staff.attendanceStatus),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFD1D5DB)),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.lock_outline_rounded,
+                            size: 12.5,
+                            color: Color(0xFF374151),
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Login to update',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF374151),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                for (final st in const ['in', 'break', 'leave'])
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: st == 'leave' ? 0 : 4),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => onAttendanceChanged(st),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
                             color: staff.attendanceStatus == st
                                 ? dotColor
-                                : const Color(0xFFD1D5DB),
+                                : Colors.white.withValues(alpha: 0.75),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: staff.attendanceStatus == st
+                                  ? dotColor
+                                  : const Color(0xFFD1D5DB),
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          st == 'in'
-                              ? 'In'
-                              : (st == 'break' ? 'Brk' : 'Off'),
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: staff.attendanceStatus == st
-                                ? Colors.white
-                                : const Color(0xFF374151),
+                          child: Text(
+                            st == 'in'
+                                ? 'In'
+                                : (st == 'break' ? 'Brk' : 'Off'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: staff.attendanceStatus == st
+                                  ? Colors.white
+                                  : const Color(0xFF374151),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
             ],
           ),
         ],

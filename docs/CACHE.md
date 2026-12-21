@@ -4,29 +4,29 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 2 (`SC-009`) CI-VERIFIED** (run `50584281778`, `ea8888c`, `releasev0.001.06`); **`SC-010` applied locally** (awaiting push/CI verification).
+- **Phase:** **Phase 2 (`SC-009`–`SC-010`) CI-VERIFIED** (`58e14e1`); **`SC-011` (`v1.2`) applied locally** (awaiting push/CI verification).
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`).
-- **Schema Version:** `v1.1` (`AppDatabase` contract implemented via `LocalDatabase` using `shared_preferences` JSON tables including `kk_daily_counters` and `kk_queue_customers` + `InMemoryDatabase` for tests).
+- **Schema Version:** `v1.2` (`AppDatabase` contract implemented via `LocalDatabase` using `shared_preferences` JSON tables including `kk_daily_counters`, `kk_queue_customers`, and nullable `staff_code`/`password_hash`/`password_salt` on `staff` + `InMemoryDatabase` for tests).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md).
-- **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, staff logins, face scan/camera.
+- **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, face scan/camera.
 - **Errors Status:** **0 open errors.** All Phase 1 (`E-001`, `E-003`, `E-006`, `E-007`, `E-008`, `E-013`) and Phase 2 (`E-002`, `E-004`, `E-005`, `E-007b`, `E-009`–`E-012`) items are in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step (New Chat):** Push & verify `SC-010` in GitHub Actions, then plan Phase 3 / polish. Also note CI deprecation notices (`actions/checkout@v4`, `setup-java@v4`, `upload-artifact@v4`).
+- **Next Step (New Chat):** Commit/push `SC-011` (`v1.2`), verify GitHub Actions CI, then plan Phase 3 / polish. Also note CI deprecation notices (`actions/checkout@v4`, `setup-java@v4`, `upload-artifact@v4`).
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
 - **Price & Duration:** `effectivePrice(leaf) = nearestAncestorWithSamePrice?.commonPrice ?? leaf.ownPrice`. Fixed → `[dur, dur]`. Dynamic → `[min, max + buffer]`.
 - **Permissions:** Stored ONLY as `(staff_id, leaf_node_id)`. Branch states (`checked` / `unchecked` / `mixed`) are derived.
 - **Delete Guards (`E-007b`):** `softDeleteSubtree()` & `deactivateStaff()` block deletion while referenced by waiting/active queue rows.
-- **Admin Auth:** Salted iterated HMAC-SHA256 (`PinHasher`, 10k iterations). Go Live requires zero blocking readiness errors + valid owner PIN.
+- **Admin & Staff Auth:** Salted iterated HMAC-SHA256 (`PinHasher`, 10k iterations) for both Owner PINs and Staff passwords. Live store auto-opens `OwnerDashboardScreen` without PIN; Setup Hub requires Owner PIN. Staff get auto-generated `staff_code` (`S-01`, `S-02`, ...). Go Live requires zero blocking readiness errors + valid owner PIN.
 - **Presence & ETA (`QueueEngine`):** `isStaffPresent()` enforces `isActive`, `attendanceStatus == 'in'`, business `offDays`, and overnight shifts (`shiftStart > shiftEnd`). Tokens partition by local `service_date` (`YYYY-MM-DD`). Greedy assignment by `[worstEnd, bestEnd]`. `startCustomer()` enforces `firstWaitingForStaff(staffId)?.id == customerId`.
 
 ## Code Map (`lib/` & `test/`)
 | Path | Responsibility |
 |---|---|
 | `pubspec.yaml`, `.github/workflows/flutter_ci.yml` | Minimal deps (`crypto`, `shared_preferences`, `image_picker`, `http`) & CI-only build/test/analyze |
-| `lib/main.dart`, `lib/app/{app,routes}.dart` | Boot, Material 3 offline theme, `AppScope`, routes including `/dashboard` & `/kiosk` |
-| `lib/core/db/{app,local}_database.dart` | `AppDatabase` (`v1.1` contract + queue tables) + `InMemoryDatabase` + `shared_preferences` adapter |
+| `lib/main.dart`, `lib/app/{app,routes}.dart` | Boot (auto-opens Dashboard when live), Material 3 offline theme, `AppScope`, routes including `/dashboard`, `/kiosk`, `/staff-login` |
+| `lib/core/db/{app,local}_database.dart` | `AppDatabase` (`v1.2` contract + queue tables) + `InMemoryDatabase` + `shared_preferences` adapter |
 | `lib/core/security/pin_hasher.dart`, `lib/core/validation/validators.dart` | PIN hashing/verify, phone/PIN/email/HH:MM/shift validators |
 | `lib/domain/models/models.dart` | Business, Owner, Staff, ServiceNode, ServiceNodeImage, DailyCounter, QueueCustomer, QueueEstimate, QueueSnapshot |
 | `lib/domain/services/{auth,business,service_tree,staff,readiness,image_cache}_service.dart` | Domain CRUD, inheritance, image caching, active-queue delete guards (`E-007b`), readiness checks |
@@ -37,15 +37,16 @@
 | `lib/presentation/setup/*.dart` | Setup Hub (with Live Dashboard/Kiosk tiles), Business, Service Tree/Form, Staff/Link, Co-Owners, Preview + Go Live PIN gate |
 | `lib/presentation/widgets/service_image_thumbnail.dart` | Offline-first thumbnail widget (`cachedBase64` preferred) |
 | `lib/presentation/kiosk/customer_kiosk_screen.dart` | Name input (`E-002`), Service Tree drill-down with thumbnails, optional preferred staff, `T-XXX` ticket, Change Service (`E-004`) |
-| `lib/presentation/dashboard/owner_dashboard_screen.dart` | Top rounded Queue List panel, live counts, `New Customer` button wired to `AppRoutes.kiosk`, 2-column color-coded Staff Status grid (no dummy data) |
-| `test/*_test.dart` (7 files) | `pin_hasher`, `auth_service`, `service_tree_service`, `staff_permissions`, `readiness_service`, `image_cache_service`, `queue_engine` |
+| `lib/presentation/dashboard/owner_dashboard_screen.dart` | Top rounded Queue List panel, live counts, `New Customer` + `Staff Login` buttons, PIN-gated Setup Hub icon, 2-column Staff Status grid (toggles locked unless Owner signed in) |
+| `lib/presentation/staff/staff_{login,status}_screen.dart` | Offline Staff ID + password login and self-service `in` / `break` / `leave` status screen |
+| `test/*_test.dart` (8 files) | `pin_hasher`, `auth_service`, `service_tree_service`, `staff_permissions`, `staff_auth`, `readiness_service`, `image_cache_service`, `queue_engine` |
 
 ## Session Memory (Rolling, max 5 bullets)
-- `2026-12-20`: Verified Phase 1 + Service Visuals (`v1.1` / `SC-008`) in GitHub Actions run `50571935468`.
-- `2026-12-20`: Implemented Phase 2 (`SC-009`): Go Live PIN gate, `QueueEngine`, Customer Kiosk, Owner Dashboard (no dummy data, inactive `New Customer` button), and `test/queue_engine_test.dart`.
+- `2026-12-20`: Implemented Phase 2 (`SC-009`): Go Live PIN gate, `QueueEngine`, Customer Kiosk, Owner Dashboard, and `test/queue_engine_test.dart`.
 - `2026-12-20`: Closed `E-002`, `E-004`, `E-005`, `E-007b`, `E-009`–`E-012` in `ERRORS_FIXED.md`.
-- `2026-12-20`: Fixed `package:kioskkhata` → `package:kiosk_khata` imports in `test/queue_engine_test.dart` (`ea8888c`) and verified Phase 2 (`SC-009`) green in CI run `50584281778` (`releasev0.001.06`).
-- `2026-12-21`: Wired Owner Dashboard `New Customer` shortcut to `AppRoutes.kiosk` (`SC-010`, awaiting push/CI verification).
+- `2026-12-20`: Verified Phase 2 (`SC-009`) green in CI run `50584281778` (`ea8888c`, `releasev0.001.06`).
+- `2026-12-21`: Wired & pushed Owner Dashboard `New Customer` shortcut (`SC-010`, `58e14e1`).
+- `2026-12-21`: Implemented **Direct Dashboard Launch & Staff Login (`v1.2` / `SC-011`)**: auto-open Dashboard when live, PIN-gated Setup Hub, auto-generated `S-01` IDs + hashed passwords, `StaffLoginScreen`/`StaffStatusScreen`, locked card toggles, `test/staff_auth_test.dart`.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
@@ -57,5 +58,5 @@ Follow AGENTS.md strictly:
 4. Log any concept/workflow/DB change in docs/STRUCTURAL_CHANGES.md, docs/UPDATES.md, and refresh docs/CACHE.md.
 5. Warn me and stop when this chat grows large (~15+ heavy turns or after a milestone).
 
-Task: Commit/push SC-010 if not yet pushed, verify CI, and propose/plan Phase 3 scope.
+Task: Commit/push SC-011 (v1.2) if not yet pushed, verify CI, and plan Phase 3 / polish.
 ```

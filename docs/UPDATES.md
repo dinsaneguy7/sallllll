@@ -20,3 +20,4 @@
 
 - `2026-12-20`: Fixed `package:kioskkhata` → `package:kiosk_khata` imports in `test/queue_engine_test.dart` (`ea8888c`); Phase 2 (`SC-009`) verified green in CI run `50584281778` (`kioskkhata-web-releasev0.001.06`, `kioskkhata-android-debug-releasev0.001.06`).
 - `2026-12-21` — Wired Owner Dashboard `New Customer` shortcut to `AppRoutes.kiosk` (`SC-010`).
+- `2026-12-21` — Implemented **Direct Dashboard Launch & Staff Login (`v1.2` / `SC-011`)**: auto-open Dashboard when live (Setup Hub stays PIN-gated), auto-generated Staff IDs (`S-01`) + hashed passwords, `StaffLoginScreen` & `StaffStatusScreen`, locked dashboard toggles when not in Owner mode, and `test/staff_auth_test.dart`.

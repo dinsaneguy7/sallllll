@@ -46,7 +46,7 @@ class StaffListScreen extends StatelessWidget {
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
-                        'No staff added yet. Staff records do not require login accounts.\nTap "Add Staff" to begin.',
+                        'No staff added yet. Each staff member gets an auto-generated Staff ID (e.g. S-01) and password to update their own status.\nTap "Add Staff" to begin.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Color(0xFF5D6B65)),
                       ),
@@ -79,6 +79,30 @@ class StaffListScreen extends StatelessWidget {
                             children: [
                               Row(
                                 children: [
+                                  if ((staff.staffCode ?? '').isNotEmpty) ...[
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEAF5F3),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: const Color(0xFFB7DCD6),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        staff.staffCode!,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF0F514B),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
                                   Expanded(
                                     child: Text(
                                       isOwner
@@ -113,7 +137,7 @@ class StaffListScreen extends StatelessWidget {
                                 ],
                               ),
                               Text(
-                                '${staff.phone} • $shiftLabel • $serviceLabel',
+                                '${staff.phone} • $shiftLabel • $serviceLabel • ${staff.hasPassword ? 'Password set' : 'No password'}',
                                 style: const TextStyle(
                                   color: Color(0xFF52605A),
                                 ),

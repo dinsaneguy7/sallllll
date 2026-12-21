@@ -176,6 +176,9 @@ class Staff {
     required this.businessId,
     required this.name,
     required this.phone,
+    this.staffCode,
+    this.passwordHash,
+    this.passwordSalt,
     this.shiftStart,
     this.shiftEnd,
     required this.providesAll,
@@ -189,6 +192,10 @@ class Staff {
   final String businessId;
   final String name;
   final String phone;
+  /// Auto-generated human-readable login ID (e.g. `S-01`).
+  final String? staffCode;
+  final String? passwordHash;
+  final String? passwordSalt;
   final String? shiftStart;
   final String? shiftEnd;
   final bool providesAll;
@@ -197,6 +204,12 @@ class Staff {
   final String createdAt;
   final String updatedAt;
 
+  bool get hasPassword =>
+      passwordHash != null &&
+      passwordHash!.isNotEmpty &&
+      passwordSalt != null &&
+      passwordSalt!.isNotEmpty;
+
   bool get usesBusinessHours =>
       (shiftStart == null || shiftStart!.isEmpty) &&
       (shiftEnd == null || shiftEnd!.isEmpty);
@@ -204,6 +217,10 @@ class Staff {
   Staff copyWith({
     String? name,
     String? phone,
+    String? staffCode,
+    String? passwordHash,
+    String? passwordSalt,
+    bool clearPassword = false,
     String? shiftStart,
     String? shiftEnd,
     bool clearShift = false,
@@ -217,6 +234,9 @@ class Staff {
       businessId: businessId,
       name: name ?? this.name,
       phone: phone ?? this.phone,
+      staffCode: staffCode ?? this.staffCode,
+      passwordHash: clearPassword ? null : (passwordHash ?? this.passwordHash),
+      passwordSalt: clearPassword ? null : (passwordSalt ?? this.passwordSalt),
       shiftStart: clearShift ? null : (shiftStart ?? this.shiftStart),
       shiftEnd: clearShift ? null : (shiftEnd ?? this.shiftEnd),
       providesAll: providesAll ?? this.providesAll,
@@ -232,6 +252,9 @@ class Staff {
         'business_id': businessId,
         'name': name,
         'phone': phone,
+        'staff_code': staffCode,
+        'password_hash': passwordHash,
+        'password_salt': passwordSalt,
         'shift_start': shiftStart,
         'shift_end': shiftEnd,
         'provides_all': providesAll ? 1 : 0,
@@ -246,6 +269,9 @@ class Staff {
         businessId: map['business_id'] as String,
         name: map['name'] as String,
         phone: map['phone'] as String,
+        staffCode: map['staff_code'] as String?,
+        passwordHash: map['password_hash'] as String?,
+        passwordSalt: map['password_salt'] as String?,
         shiftStart: map['shift_start'] as String?,
         shiftEnd: map['shift_end'] as String?,
         providesAll: (map['provides_all'] as num? ?? 0) == 1,

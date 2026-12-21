@@ -11,6 +11,7 @@ import '../presentation/setup/service_tree_screen.dart';
 import '../presentation/setup/setup_hub_screen.dart';
 import '../presentation/setup/setup_preview_screen.dart';
 import '../presentation/setup/staff_list_screen.dart';
+import '../presentation/staff/staff_login_screen.dart';
 import '../presentation/welcome/welcome_screen.dart';
 
 class AppRoutes {
@@ -25,6 +26,7 @@ class AppRoutes {
   static const preview = '/setup/preview';
   static const dashboard = '/dashboard';
   static const kiosk = '/kiosk';
+  static const staffLogin = '/staff-login';
 
   static Route<dynamic> onGenerateRoute(
     RouteSettings settings, {
@@ -88,6 +90,11 @@ class AppRoutes {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const CustomerKioskScreen(),
+        );
+      case staffLogin:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const StaffLoginScreen(),
         );
       default:
         return MaterialPageRoute<void>(

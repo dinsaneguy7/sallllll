@@ -222,6 +222,7 @@ class AppController extends ChangeNotifier {
     String? existingId,
     required String name,
     required String phone,
+    String? password,
     String? shiftStart,
     String? shiftEnd,
     required bool providesAll,
@@ -231,12 +232,23 @@ class AppController extends ChangeNotifier {
       businessId: businessId,
       name: name,
       phone: phone,
+      password: password,
       shiftStart: shiftStart,
       shiftEnd: shiftEnd,
       providesAll: providesAll,
     );
     await refresh();
     return saved;
+  }
+
+  Future<Staff> authenticateStaff({
+    required String staffCode,
+    required String password,
+  }) {
+    return staffService.authenticateStaff(
+      staffCode: staffCode,
+      password: password,
+    );
   }
 
   Future<void> saveStaffLeafPermissions({

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../domain/services/app_controller.dart';
+import '../presentation/dashboard/owner_dashboard_screen.dart';
 import '../presentation/welcome/welcome_screen.dart';
 import 'routes.dart';
 
@@ -55,7 +56,9 @@ class KioskKhataApp extends StatelessWidget {
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           ),
         ),
-        home: const WelcomeScreen(),
+        home: (controller.hasOwners && controller.isLive)
+            ? const OwnerDashboardScreen()
+            : const WelcomeScreen(),
         onGenerateRoute: (settings) => AppRoutes.onGenerateRoute(
           settings,
           controller: controller,
