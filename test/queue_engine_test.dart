@@ -783,26 +783,7 @@ void main() {
   test(
       'SC-017: Same hands-on staff can start multiple services on the same customer (with override reason for others\' preferred)',
       () async {
-    final db = InMemoryDatabase();
-    final controller = AppController(db);
-    await controller.init();
-
-    await controller.authService.registerAdmin(
-      fullName: 'Owner',
-      phone: '9800000000',
-      pin: '1234',
-    );
-    await controller.businessService.saveBusiness(
-      name: 'Studio Salon',
-      businessType: 'Salon',
-      openTime: '09:00',
-      closeTime: '21:00',
-      offDays: const [],
-    );
-    await controller.refresh();
-
-    final s1 = await controller.serviceTreeService.saveNode(
-      businessId: controller.business!.id,
+    final s1 = await controller.saveServiceNode(
       parentId: null,
       name: 'Service 1',
       hasChildren: false,
@@ -811,8 +792,7 @@ void main() {
       timeType: ServiceTimeType.fixed,
       durationMin: 15,
     );
-    final s2 = await controller.serviceTreeService.saveNode(
-      businessId: controller.business!.id,
+    final s2 = await controller.saveServiceNode(
       parentId: null,
       name: 'Service 2',
       hasChildren: false,
@@ -821,8 +801,7 @@ void main() {
       timeType: ServiceTimeType.fixed,
       durationMin: 10,
     );
-    final s3 = await controller.serviceTreeService.saveNode(
-      businessId: controller.business!.id,
+    final s3 = await controller.saveServiceNode(
       parentId: null,
       name: 'Service 3',
       hasChildren: false,
@@ -831,8 +810,7 @@ void main() {
       timeType: ServiceTimeType.fixed,
       durationMin: 10,
     );
-    final s4 = await controller.serviceTreeService.saveNode(
-      businessId: controller.business!.id,
+    final s4 = await controller.saveServiceNode(
       parentId: null,
       name: 'Service 4',
       hasChildren: false,
@@ -841,8 +819,7 @@ void main() {
       timeType: ServiceTimeType.fixed,
       durationMin: 20,
     );
-    final s5 = await controller.serviceTreeService.saveNode(
-      businessId: controller.business!.id,
+    final s5 = await controller.saveServiceNode(
       parentId: null,
       name: 'Service 5',
       hasChildren: false,
@@ -852,42 +829,25 @@ void main() {
       durationMin: 20,
     );
 
-    final staffA = await controller.staffService.saveStaff(
-      businessId: controller.business!.id,
+    final staffA = await controller.saveStaff(
       name: 'Staff A',
       phone: '9800000011',
-      shiftStart: '09:00',
-      shiftEnd: '21:00',
-      attendanceStatus: 'in',
+      providesAll: true,
     );
-    final staffB = await controller.staffService.saveStaff(
-      businessId: controller.business!.id,
+    final staffB = await controller.saveStaff(
       name: 'Staff B',
       phone: '9800000012',
-      shiftStart: '09:00',
-      shiftEnd: '21:00',
-      attendanceStatus: 'in',
+      providesAll: true,
     );
-    final staffC = await controller.staffService.saveStaff(
-      businessId: controller.business!.id,
+    final staffC = await controller.saveStaff(
       name: 'Staff C',
       phone: '9800000013',
-      shiftStart: '09:00',
-      shiftEnd: '21:00',
-      attendanceStatus: 'in',
+      providesAll: true,
     );
-    await controller.staffService.setLeafPermissions(
-      staffA.id,
-      [s1.id, s2.id, s3.id, s4.id, s5.id],
-    );
-    await controller.staffService.setLeafPermissions(staffB.id, [s5.id]);
-    await controller.staffService.setLeafPermissions(staffC.id, [s4.id]);
-    await controller.refresh();
 
-    final monday10am = DateTime(2026, 12, 21, 10, 0);
-    final custX = await controller.registerWalkIn(
+    final custX = await controller.registerCustomer(
       name: 'Customer X',
-      selections: [
+      serviceSelections: [
         QueueServiceSelection(serviceNodeId: s1.id, preferredStaffId: staffA.id),
         QueueServiceSelection(serviceNodeId: s2.id, preferredStaffId: staffA.id),
         QueueServiceSelection(serviceNodeId: s3.id, preferredStaffId: staffA.id),
@@ -896,9 +856,9 @@ void main() {
       ],
       now: monday10am,
     );
-    final custY = await controller.registerWalkIn(
+    final custY = await controller.registerCustomer(
       name: 'Customer Y',
-      selections: [
+      serviceSelections: [
         QueueServiceSelection(serviceNodeId: s1.id, preferredStaffId: staffA.id),
       ],
       now: monday10am.add(const Duration(minutes: 1)),
