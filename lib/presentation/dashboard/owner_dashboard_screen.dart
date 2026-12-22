@@ -810,7 +810,9 @@ class _QueueRowCard extends StatelessWidget {
 
     String? chosen;
     final freeCandidates = candidateStaff
-        .where((s) => !snapshot.busyStaffIds.contains(s.id))
+        .where(
+          (s) => s.id == activeStaffId || !snapshot.busyStaffIds.contains(s.id),
+        )
         .toList();
 
     if (candidateStaff.length == 1 && freeCandidates.length == 1) {
@@ -835,7 +837,9 @@ class _QueueRowCard extends StatelessWidget {
               ),
             for (final s in candidateStaff)
               Builder(builder: (_) {
-                final isBusy = snapshot.busyStaffIds.contains(s.id);
+                final isSameCust = s.id == activeStaffId;
+                final isBusy =
+                    !isSameCust && snapshot.busyStaffIds.contains(s.id);
                 final busyCust =
                     isBusy ? snapshot.activeForStaff(s.id) : null;
                 final isPref = s.id == defaultStaffId;
@@ -876,12 +880,22 @@ class _QueueRowCard extends StatelessWidget {
                                     fontSize: 11,
                                     color: Color(0xFFB42318),
                                   ),
+                                )
+                              else if (isSameCust)
+                                const Text(
+                                  'Already serving this customer',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF0F766E),
+                                  ),
                                 ),
                             ],
                           ),
                         ),
                         Text(
-                          isBusy ? 'Busy' : 'Free',
+                          isBusy
+                              ? 'Busy'
+                              : (isSameCust ? 'Serving' : 'Free'),
                           style: TextStyle(
                             fontSize: 12,
                             color: isBusy

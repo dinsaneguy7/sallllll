@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 3 `SC-016` (`v1.7`) implemented — awaiting CI verification.** Builds on green `SC-015` (`cc8a93d` / `releasev0.001.17`): adds required **reason** for Undo Start (`UC-20`), required **Owner PIN + reason** for Cancel Service (`UC-25`), `actionLogs` audit trail, and fixes Handoff (`UC-21`) staff list (`eligiblePresent` vs `candidateStaff`). **0 open bugs.**
+- **Phase:** **Phase 3 `SC-017` (`v1.7`) implemented — awaiting CI verification.** Builds on green `SC-016` (`ae2399b` / `releasev0.001.18`): relaxes `Rule C` so the serving staff can start multiple services on the **same** customer instantly (with override reason for another staff's preferred services if eligible). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.7` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds `queue_customers.action_logs_json` on top of `v1.6` `QueueStatus.onHold`, `override_reasons_json`, `buffer_started_at`, `override_reason`, `override_original_staff_id`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md).
 - **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, face scan/camera.
 - **Errors Status:** **0 open bugs.** `E-016` (`FIX-004` + `FIX-005` / `SC-014`) verified & closed in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Verify `SC-016` (`v1.7`) green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then continue manual walk-through & Phase 3 widget tests.
+- **Next Step:** Verify `SC-017` (`v1.7`) green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then run the 5-service same-staff walk-through.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -46,7 +46,7 @@
 - `2026-12-21`: Wired & pushed Owner Dashboard `New Customer` shortcut (`SC-010`, `58e14e1`).
 - `2026-12-22`: Implemented **`SC-013` (`v1.4`)** & **`SC-014` (`v1.5`)** — expanded kiosk tree, blocked `Left` after start, per-service `Start`/`Buffer`/`Resume`/`Done`, hands-on concurrency locks, editable override reasons, `bufferMin` on fixed services.
 - `2026-12-22`: Verified **`SC-014` (`f695f73`)** green in CI `50941798372` (30 tests passed, 21 analyze infos) + Netlify preview; closed **`E-016`** to `ERRORS_FIXED.md` (**0 open bugs**).
-- `2026-12-22`: Implemented **`SC-016` (`v1.7`)** — required Undo reason (`UC-20`), required Cancel PIN + reason (`UC-25`), `action_logs_json` audit trail, and fixed Handoff (`UC-21`) showing "no free staff" (`eligiblePresent` instead of `candidateStaff`).
+- `2026-12-22`: Implemented **`SC-017` (`v1.7`)** — same hands-on staff can start multiple services on the same customer (with `Rule D` override reason when taking another staff's preferred service); `Rule B` & other-customer `Rule C` preserved; added 5-service unit test.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text

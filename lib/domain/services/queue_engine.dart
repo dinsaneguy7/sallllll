@@ -897,14 +897,24 @@ class QueueEngine {
       customers: all,
       now: clock,
     );
-    // Rule C: A hands-on busy staff member cannot start another service or customer
+    // Rule C: A hands-on busy staff member cannot start a *different* customer
     // until their active service is completed or moved to buffer.
-    if (snapshot.busyStaffIds.contains(staffId)) {
-      final busyWith = snapshot.activeForStaff(staffId);
-      final targetLabel =
-          busyWith != null ? busyWith.tokenCode : 'another service';
+    // On the *same* customer, the serving staff may start additional services
+    // instantly (and preferred-staff overrides still require a reason via Rule D).
+    final busyWithOther = snapshot.activeCustomers
+        .where(
+          (c) =>
+              c.id != customerId &&
+              c.effectiveServiceSelections.any(
+                (s) =>
+                    s.status == QueueStatus.active &&
+                    s.assignedStaffId == staffId,
+              ),
+        )
+        .firstOrNull;
+    if (busyWithOther != null) {
       throw QueueException(
-        '${staff.name} is currently serving $targetLabel. Finish or start its buffer first.',
+        '${staff.name} is currently serving ${busyWithOther.tokenCode}. Finish or start its buffer first.',
       );
     }
 

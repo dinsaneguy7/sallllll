@@ -779,4 +779,206 @@ void main() {
     expect(afterCancel.status, QueueStatus.done);
     expect(afterCancel.actionLogs.last, contains('Customer changed mind'));
   });
+
+  test(
+      'SC-017: Same hands-on staff can start multiple services on the same customer (with override reason for others\' preferred)',
+      () async {
+    final db = InMemoryDatabase();
+    final controller = AppController(db);
+    await controller.init();
+
+    await controller.authService.registerAdmin(
+      fullName: 'Owner',
+      phone: '9800000000',
+      pin: '1234',
+    );
+    await controller.businessService.saveBusiness(
+      name: 'Studio Salon',
+      businessType: 'Salon',
+      openTime: '09:00',
+      closeTime: '21:00',
+      offDays: const [],
+    );
+    await controller.refresh();
+
+    final s1 = await controller.serviceTreeService.saveNode(
+      businessId: controller.business!.id,
+      parentId: null,
+      name: 'Service 1',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 100,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 15,
+    );
+    final s2 = await controller.serviceTreeService.saveNode(
+      businessId: controller.business!.id,
+      parentId: null,
+      name: 'Service 2',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 100,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 10,
+    );
+    final s3 = await controller.serviceTreeService.saveNode(
+      businessId: controller.business!.id,
+      parentId: null,
+      name: 'Service 3',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 100,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 10,
+    );
+    final s4 = await controller.serviceTreeService.saveNode(
+      businessId: controller.business!.id,
+      parentId: null,
+      name: 'Service 4',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 150,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+    final s5 = await controller.serviceTreeService.saveNode(
+      businessId: controller.business!.id,
+      parentId: null,
+      name: 'Service 5',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 150,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+
+    final staffA = await controller.staffService.saveStaff(
+      businessId: controller.business!.id,
+      name: 'Staff A',
+      phone: '9800000011',
+      shiftStart: '09:00',
+      shiftEnd: '21:00',
+      attendanceStatus: 'in',
+    );
+    final staffB = await controller.staffService.saveStaff(
+      businessId: controller.business!.id,
+      name: 'Staff B',
+      phone: '9800000012',
+      shiftStart: '09:00',
+      shiftEnd: '21:00',
+      attendanceStatus: 'in',
+    );
+    final staffC = await controller.staffService.saveStaff(
+      businessId: controller.business!.id,
+      name: 'Staff C',
+      phone: '9800000013',
+      shiftStart: '09:00',
+      shiftEnd: '21:00',
+      attendanceStatus: 'in',
+    );
+    await controller.staffService.setLeafPermissions(
+      staffA.id,
+      [s1.id, s2.id, s3.id, s4.id, s5.id],
+    );
+    await controller.staffService.setLeafPermissions(staffB.id, [s5.id]);
+    await controller.staffService.setLeafPermissions(staffC.id, [s4.id]);
+    await controller.refresh();
+
+    final monday10am = DateTime(2026, 12, 21, 10, 0);
+    final custX = await controller.registerWalkIn(
+      name: 'Customer X',
+      selections: [
+        QueueServiceSelection(serviceNodeId: s1.id, preferredStaffId: staffA.id),
+        QueueServiceSelection(serviceNodeId: s2.id, preferredStaffId: staffA.id),
+        QueueServiceSelection(serviceNodeId: s3.id, preferredStaffId: staffA.id),
+        QueueServiceSelection(serviceNodeId: s4.id, preferredStaffId: staffC.id),
+        QueueServiceSelection(serviceNodeId: s5.id, preferredStaffId: staffB.id),
+      ],
+      now: monday10am,
+    );
+    final custY = await controller.registerWalkIn(
+      name: 'Customer Y',
+      selections: [
+        QueueServiceSelection(serviceNodeId: s1.id, preferredStaffId: staffA.id),
+      ],
+      now: monday10am.add(const Duration(minutes: 1)),
+    );
+
+    // Staff A starts Service 1, then immediately starts Services 2 & 3 (no override reason)
+    await controller.startServiceSelection(
+      customerId: custX.id,
+      serviceIndex: 0,
+      staffId: staffA.id,
+      now: monday10am.add(const Duration(minutes: 2)),
+    );
+    await controller.startServiceSelection(
+      customerId: custX.id,
+      serviceIndex: 1,
+      staffId: staffA.id,
+      now: monday10am.add(const Duration(minutes: 2)),
+    );
+    await controller.startServiceSelection(
+      customerId: custX.id,
+      serviceIndex: 2,
+      staffId: staffA.id,
+      now: monday10am.add(const Duration(minutes: 2)),
+    );
+
+    // Staff B cannot start Service 5 while Staff A is hands-on with Customer X (Rule B)
+    await expectLater(
+      () => controller.startServiceSelection(
+        customerId: custX.id,
+        serviceIndex: 4,
+        staffId: staffB.id,
+        now: monday10am.add(const Duration(minutes: 3)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Staff A cannot start a *different* customer (Customer Y) while serving Customer X (Rule C)
+    await expectLater(
+      () => controller.startServiceSelection(
+        customerId: custY.id,
+        serviceIndex: 0,
+        staffId: staffA.id,
+        now: monday10am.add(const Duration(minutes: 3)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Staff A starting Service 4 (pref C) without reason is rejected (Rule D)
+    await expectLater(
+      () => controller.startServiceSelection(
+        customerId: custX.id,
+        serviceIndex: 3,
+        staffId: staffA.id,
+        now: monday10am.add(const Duration(minutes: 3)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Staff A starts Service 4 (pref C) & Service 5 (pref B) with explicit override reasons
+    await controller.startServiceSelection(
+      customerId: custX.id,
+      serviceIndex: 3,
+      staffId: staffA.id,
+      overrideReason: 'Preferred staff is busy',
+      now: monday10am.add(const Duration(minutes: 3)),
+    );
+    final updatedX = await controller.startServiceSelection(
+      customerId: custX.id,
+      serviceIndex: 4,
+      staffId: staffA.id,
+      overrideReason: 'Customer requested switch',
+      now: monday10am.add(const Duration(minutes: 3)),
+    );
+
+    final sels = updatedX.effectiveServiceSelections;
+    expect(sels.every((s) => s.status == QueueStatus.active), isTrue);
+    expect(sels.every((s) => s.assignedStaffId == staffA.id), isTrue);
+    expect(sels[3].overrideReason, 'Preferred staff is busy');
+    expect(sels[3].overrideOriginalStaffId, staffC.id);
+    expect(sels[4].overrideReason, 'Customer requested switch');
+    expect(sels[4].overrideOriginalStaffId, staffB.id);
+  });
 }
