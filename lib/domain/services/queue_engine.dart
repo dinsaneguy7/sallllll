@@ -255,6 +255,7 @@ class QueueEngine {
     for (final c in todayCustomers) {
       switch (c.status) {
         case QueueStatus.active:
+        case QueueStatus.buffering:
           activeCount++;
         case QueueStatus.waiting:
           waitingCount++;
@@ -344,6 +345,33 @@ class QueueEngine {
           continue;
         }
 
+        if (sel.status == QueueStatus.buffering) {
+          // Staff is FREE during buffer; track only buffer countdown for customer ETA.
+          final bufMin = node?.bufferMin ?? 0;
+          final bufStart = sel.bufferStartedAt != null
+              ? DateTime.tryParse(sel.bufferStartedAt!)
+              : null;
+          final bufStartMs = bufStart?.millisecondsSinceEpoch ?? nowMs;
+          final bufEndMs = bufStartMs + bufMin * 60000;
+          if (earliestBestMs == null || bufEndMs < earliestBestMs) {
+            earliestBestMs = bufEndMs;
+          }
+          if (latestWorstMs == null || bufEndMs > latestWorstMs) {
+            latestWorstMs = bufEndMs;
+          }
+          activeSelEsts.add(
+            ServiceSelectionEstimate(
+              serviceNodeId: sel.serviceNodeId,
+              status: QueueEtaStatus.estimated,
+              preferredStaffId: sel.preferredStaffId,
+              staffId: sel.assignedStaffId ?? c.assignedStaffId,
+              bestAt: DateTime.fromMillisecondsSinceEpoch(bufEndMs),
+              worstAt: DateTime.fromMillisecondsSinceEpoch(bufEndMs),
+            ),
+          );
+          continue;
+        }
+
         // Remaining waiting service on an active customer: project onto staff availability.
         final eligible = presentStaff.where((s) {
           final canDo = isStaffEligibleForLeaf(
@@ -398,6 +426,8 @@ class QueueEngine {
 
       final hasActiveSel =
           selections.any((s) => s.status == QueueStatus.active);
+      final hasBufferingSel =
+          selections.any((s) => s.status == QueueStatus.buffering);
       estimates[c.id] = QueueEstimate(
         status: QueueEtaStatus.estimated,
         staffId: primaryStaffId,
@@ -409,7 +439,9 @@ class QueueEngine {
         selectionEstimates: activeSelEsts,
         statusBadge: anyLate
             ? 'Running late'
-            : (hasActiveSel ? 'Serving' : 'Between services'),
+            : (hasActiveSel
+                ? 'Serving'
+                : (hasBufferingSel ? 'In buffer' : 'Between services')),
       );
     }
 
@@ -770,15 +802,17 @@ class QueueEngine {
     );
   }
 
-  /// Starts one specific service selection for a customer (`v1.4`).
-  /// Enforces E-016: two different staff members cannot serve the same customer
-  /// simultaneously. If another service on this customer is currently active,
-  /// only the staff member already serving may start the next service.
+  /// Starts one specific service selection for a customer (`v1.5`).
+  /// Enforces:
+  /// - Single hands-on staff per customer (other staff blocked while a service is `active`).
+  /// - Single hands-on customer per staff (staff blocked while serving another customer/service; `buffering` frees the staff).
+  /// - Pre-added override reason required when `preferredStaffId` is set and differs from [staffId].
   Future<QueueCustomer> startServiceSelection({
     required String customerId,
     required int serviceIndex,
     required String staffId,
     required Business business,
+    String? overrideReason,
     DateTime? now,
   }) async {
     final clock = now ?? DateTime.now();
@@ -821,6 +855,8 @@ class QueueEngine {
       );
     }
 
+    // Rule B: Only the staff currently hands-on (`active`) with this customer
+    // can start another service on this customer. Buffered services free the lock.
     final activeStaffIds = selections
         .where(
           (s) => s.status == QueueStatus.active && s.assignedStaffId != null,
@@ -846,8 +882,25 @@ class QueueEngine {
       customers: all,
       now: clock,
     );
+    // Rule C: A hands-on busy staff member cannot start another service or customer
+    // until their active service is completed or moved to buffer.
     if (snapshot.busyStaffIds.contains(staffId)) {
-      throw QueueException('${staff.name} is currently busy with another service.');
+      final busyWith = snapshot.activeForStaff(staffId);
+      final targetLabel =
+          busyWith != null ? busyWith.tokenCode : 'another service';
+      throw QueueException(
+        '${staff.name} is currently serving $targetLabel. Finish or start its buffer first.',
+      );
+    }
+
+    // Rule D: Preferred staff override requires a pre-added reason.
+    final isOverride = targetSel.preferredStaffId != null &&
+        targetSel.preferredStaffId != staffId;
+    final trimmedReason = overrideReason?.trim();
+    if (isOverride && (trimmedReason == null || trimmedReason.isEmpty)) {
+      throw QueueException(
+        'Please select a reason for overriding the preferred staff.',
+      );
     }
 
     final iso = clock.toUtc().toIso8601String();
@@ -855,11 +908,14 @@ class QueueEngine {
       status: QueueStatus.active,
       assignedStaffId: staffId,
       startedAt: iso,
+      clearBufferStartedAt: true,
+      overrideReason: isOverride ? trimmedReason : null,
+      overrideOriginalStaffId: isOverride ? targetSel.preferredStaffId : null,
     );
 
     final updated = existing.copyWith(
       status: QueueStatus.active,
-      assignedStaffId: existing.assignedStaffId ?? staffId,
+      assignedStaffId: staffId,
       startedAt: existing.startedAt ?? iso,
       serviceSelections: selections,
       updatedAt: iso,
@@ -868,7 +924,149 @@ class QueueEngine {
     return updated;
   }
 
-  /// Marks one specific active service selection as Done (`v1.4`).
+  /// Moves an active service with `bufferMin > 0` into passive `buffering` state (`v1.5`).
+  /// Frees the staff member immediately to serve other services or customers.
+  Future<QueueCustomer> startServiceBuffer({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final clock = now ?? DateTime.now();
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    if (existing.status == QueueStatus.done ||
+        existing.status == QueueStatus.left) {
+      throw QueueException('Customer already finished or left.');
+    }
+
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    );
+    if (serviceIndex < 0 || serviceIndex >= selections.length) {
+      throw QueueException('Invalid service selection.');
+    }
+    final targetSel = selections[serviceIndex];
+    if (targetSel.status != QueueStatus.active) {
+      throw QueueException('Only an active service can enter buffer.');
+    }
+
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final node =
+        nodes.where((n) => n.id == targetSel.serviceNodeId).firstOrNull;
+    if (node == null || node.bufferMin <= 0) {
+      throw QueueException('This service does not have buffer time configured.');
+    }
+
+    final iso = clock.toUtc().toIso8601String();
+    selections[serviceIndex] = targetSel.copyWith(
+      status: QueueStatus.buffering,
+      bufferStartedAt: iso,
+    );
+
+    final nextActiveStaff = selections
+        .where((s) => s.status == QueueStatus.active)
+        .map((s) => s.assignedStaffId)
+        .firstOrNull;
+
+    final updated = existing.copyWith(
+      status: QueueStatus.active,
+      assignedStaffId: nextActiveStaff,
+      clearAssignedStaff: nextActiveStaff == null,
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// Resumes a `buffering` service back to hands-on `active` state (`v1.5`).
+  Future<QueueCustomer> resumeServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    required Business business,
+    DateTime? now,
+  }) async {
+    final clock = now ?? DateTime.now();
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    );
+    if (serviceIndex < 0 || serviceIndex >= selections.length) {
+      throw QueueException('Invalid service selection.');
+    }
+    final targetSel = selections[serviceIndex];
+    if (targetSel.status != QueueStatus.buffering) {
+      throw QueueException('Only a buffered service can be resumed.');
+    }
+
+    final staffId = targetSel.assignedStaffId ?? existing.assignedStaffId;
+    if (staffId == null) {
+      throw QueueException('No assigned staff found for this buffered service.');
+    }
+
+    final staffList = await _db.getStaff();
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final perms = await _db.getPermissions();
+    final staff = staffList.where((s) => s.id == staffId).firstOrNull;
+    if (staff == null || !isStaffPresent(staff, clock, business)) {
+      throw QueueException('Assigned staff member is not currently present.');
+    }
+
+    final activeStaffIds = selections
+        .where(
+          (s) => s.status == QueueStatus.active && s.assignedStaffId != null,
+        )
+        .map((s) => s.assignedStaffId!)
+        .toSet();
+    if (activeStaffIds.isNotEmpty && !activeStaffIds.contains(staffId)) {
+      final activeName = staffList
+              .where((s) => activeStaffIds.contains(s.id))
+              .map((s) => s.name)
+              .firstOrNull ??
+          'another staff member';
+      throw QueueException(
+        'Cannot resume while $activeName is actively serving this customer.',
+      );
+    }
+
+    final snapshot = computeSnapshot(
+      business: business,
+      staffList: staffList,
+      nodes: nodes,
+      permissions: perms,
+      customers: all,
+      now: clock,
+    );
+    if (snapshot.busyStaffIds.contains(staffId)) {
+      final busyWith = snapshot.activeForStaff(staffId);
+      final targetLabel =
+          busyWith != null ? busyWith.tokenCode : 'another service';
+      throw QueueException(
+        '${staff.name} is currently serving $targetLabel. Finish or buffer it first.',
+      );
+    }
+
+    final iso = clock.toUtc().toIso8601String();
+    selections[serviceIndex] = targetSel.copyWith(
+      status: QueueStatus.active,
+      clearBufferStartedAt: true,
+    );
+
+    final updated = existing.copyWith(
+      status: QueueStatus.active,
+      assignedStaffId: staffId,
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// Marks one specific active or buffering service selection as Done (`v1.5`).
   /// Marks the parent customer Done automatically once every service is Done.
   Future<QueueCustomer> completeServiceSelection({
     required String customerId,
@@ -890,8 +1088,11 @@ class QueueEngine {
       throw QueueException('Invalid service selection.');
     }
     final targetSel = selections[serviceIndex];
-    if (targetSel.status != QueueStatus.active) {
-      throw QueueException('Only an active service can be marked Done.');
+    if (targetSel.status != QueueStatus.active &&
+        targetSel.status != QueueStatus.buffering) {
+      throw QueueException(
+        'Only an active or buffered service can be marked Done.',
+      );
     }
 
     final iso = (now ?? DateTime.now()).toUtc().toIso8601String();

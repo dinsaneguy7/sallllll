@@ -1,6 +1,14 @@
 import 'dart:convert';
 
 class Business {
+  static const List<String> defaultOverrideReasons = [
+    'Preferred staff is busy',
+    'Preferred staff is on break / away',
+    'Customer agreed to switch staff',
+    'Service skill mismatch',
+    'Urgent walk-in request',
+  ];
+
   const Business({
     required this.id,
     required this.name,
@@ -10,6 +18,7 @@ class Business {
     required this.closeTime,
     required this.offDays,
     this.isLive = false,
+    this.overrideReasons = defaultOverrideReasons,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -22,8 +31,14 @@ class Business {
   final String closeTime;
   final List<String> offDays;
   final bool isLive;
+  /// Pre-added staff-override reasons used when a different staff starts a
+  /// service that had a preferred staff selected (`v1.5`).
+  final List<String> overrideReasons;
   final String createdAt;
   final String updatedAt;
+
+  List<String> get effectiveOverrideReasons =>
+      overrideReasons.isEmpty ? defaultOverrideReasons : overrideReasons;
 
   Business copyWith({
     String? name,
@@ -33,6 +48,7 @@ class Business {
     String? closeTime,
     List<String>? offDays,
     bool? isLive,
+    List<String>? overrideReasons,
     String? updatedAt,
   }) {
     return Business(
@@ -44,6 +60,7 @@ class Business {
       closeTime: closeTime ?? this.closeTime,
       offDays: offDays ?? this.offDays,
       isLive: isLive ?? this.isLive,
+      overrideReasons: overrideReasons ?? this.overrideReasons,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -58,6 +75,7 @@ class Business {
         'close_time': closeTime,
         'off_days_json': jsonEncode(offDays),
         'is_live': isLive ? 1 : 0,
+        'override_reasons_json': jsonEncode(effectiveOverrideReasons),
         'created_at': createdAt,
         'updated_at': updatedAt,
       };
@@ -71,6 +89,17 @@ class Business {
         offDays = decoded.map((e) => e.toString()).toList();
       }
     }
+    final rawReasons = map['override_reasons_json'];
+    List<String> overrideReasons = defaultOverrideReasons;
+    if (rawReasons is String && rawReasons.isNotEmpty) {
+      final decoded = jsonDecode(rawReasons);
+      if (decoded is List && decoded.isNotEmpty) {
+        overrideReasons = decoded
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+    }
     return Business(
       id: map['id'] as String,
       name: map['name'] as String,
@@ -80,6 +109,7 @@ class Business {
       closeTime: map['close_time'] as String,
       offDays: offDays,
       isLive: (map['is_live'] as num? ?? 0) == 1,
+      overrideReasons: overrideReasons,
       createdAt: map['created_at'] as String,
       updatedAt: map['updated_at'] as String,
     );
@@ -558,18 +588,20 @@ class DurationRange {
   }
 }
 
-enum QueueStatus { waiting, active, done, left }
+enum QueueStatus { waiting, active, buffering, done, left }
 
 extension QueueStatusCodec on QueueStatus {
   String get dbValue => switch (this) {
         QueueStatus.waiting => 'waiting',
         QueueStatus.active => 'active',
+        QueueStatus.buffering => 'buffering',
         QueueStatus.done => 'done',
         QueueStatus.left => 'left',
       };
 
   static QueueStatus fromDb(String? raw) => switch (raw) {
         'active' => QueueStatus.active,
+        'buffering' => QueueStatus.buffering,
         'done' => QueueStatus.done,
         'left' => QueueStatus.left,
         _ => QueueStatus.waiting,
@@ -601,8 +633,8 @@ class DailyCounter {
 }
 
 /// A single bookable leaf service selected by a walk-in customer, along with
-/// its own optional preferred staff member (`null` = Anyone / Fastest) and
-/// individual start/complete lifecycle (`v1.4`).
+/// its own optional preferred staff member (`null` = Anyone / Fastest),
+/// individual start/buffer/complete lifecycle, and preferred-staff override audit (`v1.5`).
 class QueueServiceSelection {
   const QueueServiceSelection({
     required this.serviceNodeId,
@@ -610,16 +642,23 @@ class QueueServiceSelection {
     this.assignedStaffId,
     this.status = QueueStatus.waiting,
     this.startedAt,
+    this.bufferStartedAt,
     this.completedAt,
+    this.overrideReason,
+    this.overrideOriginalStaffId,
   });
 
   final String serviceNodeId;
   final String? preferredStaffId;
   final String? assignedStaffId;
-  /// Individual service progress: `waiting` | `active` | `done`.
+  /// Individual service progress: `waiting` | `active` | `buffering` | `done`.
   final QueueStatus status;
   final String? startedAt;
+  final String? bufferStartedAt;
   final String? completedAt;
+  /// Required pre-added reason when a staff other than `preferredStaffId` starts this service.
+  final String? overrideReason;
+  final String? overrideOriginalStaffId;
 
   QueueServiceSelection copyWith({
     String? serviceNodeId,
@@ -629,7 +668,11 @@ class QueueServiceSelection {
     bool clearAssignedStaff = false,
     QueueStatus? status,
     String? startedAt,
+    String? bufferStartedAt,
+    bool clearBufferStartedAt = false,
     String? completedAt,
+    String? overrideReason,
+    String? overrideOriginalStaffId,
   }) {
     return QueueServiceSelection(
       serviceNodeId: serviceNodeId ?? this.serviceNodeId,
@@ -641,7 +684,13 @@ class QueueServiceSelection {
           : (assignedStaffId ?? this.assignedStaffId),
       status: status ?? this.status,
       startedAt: startedAt ?? this.startedAt,
+      bufferStartedAt: clearBufferStartedAt
+          ? null
+          : (bufferStartedAt ?? this.bufferStartedAt),
       completedAt: completedAt ?? this.completedAt,
+      overrideReason: overrideReason ?? this.overrideReason,
+      overrideOriginalStaffId:
+          overrideOriginalStaffId ?? this.overrideOriginalStaffId,
     );
   }
 
@@ -651,7 +700,10 @@ class QueueServiceSelection {
         'assigned_staff_id': assignedStaffId,
         'status': status.dbValue,
         'started_at': startedAt,
+        'buffer_started_at': bufferStartedAt,
         'completed_at': completedAt,
+        'override_reason': overrideReason,
+        'override_original_staff_id': overrideOriginalStaffId,
       };
 
   factory QueueServiceSelection.fromJson(
@@ -669,7 +721,10 @@ class QueueServiceSelection {
           ? fallbackStatus
           : QueueStatusCodec.fromDb(rawStatus),
       startedAt: (map['started_at'] as String?) ?? fallbackStartedAt,
+      bufferStartedAt: map['buffer_started_at'] as String?,
       completedAt: (map['completed_at'] as String?) ?? fallbackCompletedAt,
+      overrideReason: map['override_reason'] as String?,
+      overrideOriginalStaffId: map['override_original_staff_id'] as String?,
     );
   }
 }

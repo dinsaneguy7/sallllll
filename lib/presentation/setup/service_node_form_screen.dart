@@ -483,21 +483,22 @@ class _ServiceNodeFormScreenState extends State<ServiceNodeFormScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _bufferCtrl,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          decoration: const InputDecoration(
-                            labelText: 'Buffer (min, optional)',
-                            helperText: 'Added to max time for worst-case ETA.',
-                          ),
-                          validator: (v) =>
-                              Validators.nonNegativeInt(v, 'Buffer'),
-                        ),
                       ],
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _bufferCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Buffer (min, optional)',
+                          helperText:
+                              'Passive wait time (frees staff to serve others during buffer).',
+                        ),
+                        validator: (v) =>
+                            Validators.nonNegativeInt(v, 'Buffer'),
+                      ),
                       const SizedBox(height: 18),
                       _buildVisualsSection(
                         inheritedVisuals: inheritedVisuals,

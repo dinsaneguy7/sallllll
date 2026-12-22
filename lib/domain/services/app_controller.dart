@@ -359,6 +359,7 @@ class AppController extends ChangeNotifier {
     required String customerId,
     required int serviceIndex,
     required String staffId,
+    String? overrideReason,
     DateTime? now,
   }) async {
     if (business == null) {
@@ -369,10 +370,61 @@ class AppController extends ChangeNotifier {
       serviceIndex: serviceIndex,
       staffId: staffId,
       business: business!,
+      overrideReason: overrideReason,
       now: now,
     );
     await refresh();
     return updated;
+  }
+
+  Future<QueueCustomer> startServiceBuffer({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.startServiceBuffer(
+      customerId: customerId,
+      serviceIndex: serviceIndex,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> resumeServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    if (business == null) {
+      throw QueueException('Store details must be configured first.');
+    }
+    final updated = await queueEngine.resumeServiceSelection(
+      customerId: customerId,
+      serviceIndex: serviceIndex,
+      business: business!,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<void> updateOverrideReasons(List<String> reasons) async {
+    if (business == null) return;
+    final cleaned = reasons
+        .map((r) => r.trim())
+        .where((r) => r.isNotEmpty)
+        .toSet()
+        .toList();
+    if (cleaned.isEmpty) {
+      throw QueueException('Keep at least one override reason.');
+    }
+    final updated = business!.copyWith(
+      overrideReasons: cleaned,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    await db.saveBusiness(updated);
+    await refresh();
   }
 
   Future<QueueCustomer> completeServiceSelection({

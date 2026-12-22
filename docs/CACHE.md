@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 3 in progress (`SC-013`, `v1.4`)** — Always-expanded Kiosk service tree, no-`Left`-after-start rule, and per-service `Start`/`Done` tracking with chosen staff selector implemented & pushed to CI. **0 open bugs.**
+- **Phase:** **Phase 3 in progress (`SC-014`, `v1.5`)** — Buffer state (`buffering`/`Buffer`/`Resume`), hands-on concurrency locks, editable pre-added staff-override reasons, and `bufferMin` on fixed services implemented. **1 open (patched, awaiting CI/manual check):** `E-016`.
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
-- **Schema Version:** `v1.4` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; `kk_queue_customers.service_selections_json` stores per-service `status`/`assigned_staff_id`/`started_at`/`completed_at` with backwards-compatible hydration).
+- **Schema Version:** `v1.5` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; `Business.override_reasons_json` + `QueueServiceSelection` `status`/`buffer_started_at`/`override_reason`/`override_original_staff_id` with backwards-compatible hydration).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md).
 - **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, face scan/camera.
-- **Errors Status:** **1 open (patched, awaiting CI/manual check):** `E-016` (`FIX-004`) in [ERRORS_REMAINING.md](ERRORS_REMAINING.md).
-- **Next Step:** Verify `E-016` (`FIX-004`) green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then confirm & close `E-016`.
+- **Errors Status:** **1 open (patched, awaiting CI/manual check):** `E-016` (`FIX-004` + `FIX-005` / `SC-014`) in [ERRORS_REMAINING.md](ERRORS_REMAINING.md).
+- **Next Step:** Verify `SC-014` (`v1.5`) green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then confirm & close `E-016`.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.

@@ -211,6 +211,9 @@ class ServiceTreeService {
         if (durationMin == null || durationMin <= 0) {
           throw ServiceTreeException('Duration must be greater than 0 minutes.');
         }
+        if (bufferMin < 0) {
+          throw ServiceTreeException('Buffer time cannot be negative.');
+        }
       } else {
         if (minMin == null || minMin <= 0) {
           throw ServiceTreeException('Minimum time must be greater than 0.');
@@ -251,9 +254,7 @@ class ServiceTreeService {
       maxMin: !hasChildren && timeType == ServiceTimeType.dynamicRange
           ? maxMin
           : null,
-      bufferMin: !hasChildren && timeType == ServiceTimeType.dynamicRange
-          ? bufferMin
-          : 0,
+      bufferMin: !hasChildren ? bufferMin : 0,
       sortOrder: existingNode?.sortOrder ?? existingSiblings.length,
       isActive: true,
     );

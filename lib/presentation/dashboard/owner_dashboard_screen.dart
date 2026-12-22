@@ -171,6 +171,17 @@ class OwnerDashboardScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 6),
+                    ] else ...[
+                      TextButton.icon(
+                        onPressed: () =>
+                            _showOverrideReasonsDialog(context, controller),
+                        icon: const Icon(Icons.rule_rounded, size: 16),
+                        label: const Text('Reasons'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                     ],
                     Text(
                       '${snapshot.presentStaff.length}/${controller.staffList.length} present',
@@ -389,12 +400,28 @@ class _QueueListPanel extends StatelessWidget {
                   snapshot: snapshot,
                   staffById: staffById,
                   etaLabel: etaLabel,
-                  onStartService: (svcIndex, staffId) => _runAction(
+                  onStartService: (svcIndex, staffId, overrideReason) =>
+                      _runAction(
                     context,
                     () => controller.startServiceSelection(
                       customerId: c.id,
                       serviceIndex: svcIndex,
                       staffId: staffId,
+                      overrideReason: overrideReason,
+                    ),
+                  ),
+                  onBufferService: (svcIndex) => _runAction(
+                    context,
+                    () => controller.startServiceBuffer(
+                      customerId: c.id,
+                      serviceIndex: svcIndex,
+                    ),
+                  ),
+                  onResumeService: (svcIndex) => _runAction(
+                    context,
+                    () => controller.resumeServiceSelection(
+                      customerId: c.id,
+                      serviceIndex: svcIndex,
                     ),
                   ),
                   onDoneService: (svcIndex) => _runAction(
@@ -477,6 +504,8 @@ class _QueueRowCard extends StatelessWidget {
     required this.staffById,
     required this.etaLabel,
     required this.onStartService,
+    required this.onBufferService,
+    required this.onResumeService,
     required this.onDoneService,
     required this.onLeft,
     required this.onChangeService,
@@ -488,74 +517,200 @@ class _QueueRowCard extends StatelessWidget {
   final QueueSnapshot snapshot;
   final Map<String, Staff> staffById;
   final String etaLabel;
-  final void Function(int serviceIndex, String staffId) onStartService;
+  final void Function(int serviceIndex, String staffId, String? overrideReason)
+      onStartService;
+  final ValueChanged<int> onBufferService;
+  final ValueChanged<int> onResumeService;
   final ValueChanged<int> onDoneService;
   final VoidCallback onLeft;
   final VoidCallback onChangeService;
 
-  Future<void> _pickStaffAndStart(
-    BuildContext context,
-    int serviceIndex,
-    QueueServiceSelection sel,
-    String serviceName,
-    List<Staff> freeEligible,
-    String? defaultStaffId,
-  ) async {
-    if (freeEligible.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No eligible free staff available right now.'),
-        ),
-      );
-      return;
-    }
-    if (freeEligible.length == 1) {
-      onStartService(serviceIndex, freeEligible.first.id);
-      return;
-    }
-    final chosen = await showDialog<String>(
+  Future<String?> _pickOverrideReason(
+    BuildContext context, {
+    required String preferredStaffName,
+    required String chosenStaffName,
+  }) async {
+    final reasons = controller.business?.effectiveOverrideReasons ??
+        Business.defaultOverrideReasons;
+    return showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text('Start $serviceName with…'),
+        title: const Text('Reason for switching staff'),
         children: [
-          for (final s in freeEligible)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+            child: Text(
+              'Customer preferred $preferredStaffName, starting with $chosenStaffName. Choose a reason:',
+              style: const TextStyle(fontSize: 13, color: Color(0xFF475550)),
+            ),
+          ),
+          for (final r in reasons)
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, s.id),
+              onPressed: () => Navigator.pop(ctx, r),
               child: Row(
                 children: [
                   const Icon(
-                    Icons.person_outline_rounded,
+                    Icons.check_circle_outline_rounded,
                     size: 18,
                     color: Color(0xFF0F766E),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${s.name}${s.id == defaultStaffId ? ' (Preferred)' : ''}',
-                      style: TextStyle(
-                        fontWeight: s.id == defaultStaffId
-                            ? FontWeight.w700
-                            : FontWeight.w500,
+                      r,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
                       ),
-                    ),
-                  ),
-                  const Text(
-                    'Free',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF059669),
-                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
               ),
             ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 4, 16, 0),
+              child: TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+            ),
+          ),
         ],
       ),
     );
-    if (chosen != null) {
-      onStartService(serviceIndex, chosen);
+  }
+
+  Future<void> _pickStaffAndStart(
+    BuildContext context,
+    int serviceIndex,
+    QueueServiceSelection sel,
+    String serviceName,
+    List<Staff> candidateStaff,
+    String? activeStaffId,
+  ) async {
+    if (candidateStaff.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No eligible present staff available right now.'),
+        ),
+      );
+      return;
     }
+
+    final defaultStaffId = sel.preferredStaffId;
+    final activeStaffName =
+        activeStaffId != null ? staffById[activeStaffId]?.name : null;
+
+    String? chosen;
+    final freeCandidates = candidateStaff
+        .where((s) => !snapshot.busyStaffIds.contains(s.id))
+        .toList();
+
+    if (candidateStaff.length == 1 && freeCandidates.length == 1) {
+      chosen = freeCandidates.first.id;
+    } else {
+      chosen = await showDialog<String>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text('Start $serviceName with…'),
+          children: [
+            if (activeStaffName != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Text(
+                  'Locked to $activeStaffName while serving this customer.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFFB54708),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            for (final s in candidateStaff)
+              Builder(builder: (_) {
+                final isBusy = snapshot.busyStaffIds.contains(s.id);
+                final busyCust =
+                    isBusy ? snapshot.activeForStaff(s.id) : null;
+                final isPref = s.id == defaultStaffId;
+                return SimpleDialogOption(
+                  onPressed: isBusy ? null : () => Navigator.pop(ctx, s.id),
+                  child: Opacity(
+                    opacity: isBusy ? 0.55 : 1.0,
+                    child: Row(
+                      children: [
+                        Icon(
+                          isBusy
+                              ? Icons.hourglass_top_rounded
+                              : Icons.person_outline_rounded,
+                          size: 18,
+                          color: isBusy
+                              ? const Color(0xFFB42318)
+                              : const Color(0xFF0F766E),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${s.name}${isPref ? ' (Preferred)' : ''}',
+                                style: TextStyle(
+                                  fontWeight: isPref
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                              if (isBusy)
+                                Text(
+                                  busyCust != null
+                                      ? 'Serving ${busyCust.tokenCode} • Finish or buffer first'
+                                      : 'Busy with another service',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFFB42318),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          isBusy ? 'Busy' : 'Free',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isBusy
+                                ? const Color(0xFFB42318)
+                                : const Color(0xFF059669),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ),
+      );
+    }
+
+    if (chosen == null || !context.mounted) return;
+
+    String? overrideReason;
+    if (sel.preferredStaffId != null && sel.preferredStaffId != chosen) {
+      final prefName =
+          staffById[sel.preferredStaffId!]?.name ?? 'preferred staff';
+      final chosenName = staffById[chosen]?.name ?? 'selected staff';
+      overrideReason = await _pickOverrideReason(
+        context,
+        preferredStaffName: prefName,
+        chosenStaffName: chosenName,
+      );
+      if (overrideReason == null || !context.mounted) return;
+    }
+
+    onStartService(serviceIndex, chosen, overrideReason);
   }
 
   @override
@@ -569,6 +724,7 @@ class _QueueRowCard extends StatelessWidget {
     final (badgeBg, badgeFg) = switch (badgeText) {
       'Ready now' => (const Color(0xFFE6F4EE), const Color(0xFF067647)),
       'Serving' => (const Color(0xFFE6F0FB), const Color(0xFF175CD3)),
+      'In buffer' => (const Color(0xFFEDE9FE), const Color(0xFF6D28D9)),
       'Between services' => (const Color(0xFFFEF3E2), const Color(0xFFB54708)),
       'Running late' => (const Color(0xFFFDECEC), const Color(0xFFB42318)),
       'No eligible staff' => (const Color(0xFFFEF3E2), const Color(0xFFB54708)),
@@ -658,21 +814,34 @@ class _QueueRowCard extends StatelessWidget {
                   )
                   .map((s) => s.assignedStaffId!)
                   .firstOrNull;
-              final freeEligible = eligiblePresent.where((s) {
-                if (snapshot.busyStaffIds.contains(s.id)) return false;
-                if (activeStaffId != null && s.id != activeStaffId) {
-                  return false;
-                }
-                return true;
-              }).toList();
-              final defaultStaffId =
-                  sel.preferredStaffId ?? selEst?.staffId;
+              // Rule B: if a service is actively hands-on on this customer,
+              // only that serving staff appears in the picker.
+              // Otherwise (waiting / between services / in buffer), show all eligible present staff.
+              final candidateStaff = activeStaffId != null
+                  ? eligiblePresent
+                      .where((s) => s.id == activeStaffId)
+                      .toList()
+                  : eligiblePresent;
               final displayStaffId = sel.status == QueueStatus.waiting
                   ? (selEst?.staffId ?? sel.preferredStaffId)
                   : (sel.assignedStaffId ?? customer.assignedStaffId);
               final displayStaffName = displayStaffId != null
                   ? staffById[displayStaffId]?.name
                   : null;
+              final hasBuffer = (node?.bufferMin ?? 0) > 0;
+              var bufferRemainingMin = 0;
+              if (sel.status == QueueStatus.buffering && hasBuffer) {
+                final bStart = sel.bufferStartedAt != null
+                    ? DateTime.tryParse(sel.bufferStartedAt!)
+                    : null;
+                if (bStart != null) {
+                  final bEndMs =
+                      bStart.millisecondsSinceEpoch + node!.bufferMin * 60000;
+                  final diffMs = bEndMs - now.millisecondsSinceEpoch;
+                  bufferRemainingMin =
+                      diffMs <= 0 ? 0 : (diffMs / 60000).ceil();
+                }
+              }
 
               final (stBg, stFg, stLabel) = switch (sel.status) {
                 QueueStatus.done => (
@@ -685,6 +854,17 @@ class _QueueRowCard extends StatelessWidget {
                     const Color(0xFF175CD3),
                     'Serving${displayStaffName != null ? ' • $displayStaffName' : ''}',
                   ),
+                QueueStatus.buffering => bufferRemainingMin > 0
+                    ? (
+                        const Color(0xFFEDE9FE),
+                        const Color(0xFF6D28D9),
+                        'Buffer • ${bufferRemainingMin}m left${displayStaffName != null ? ' • $displayStaffName' : ''}',
+                      )
+                    : (
+                        const Color(0xFFFEF3E2),
+                        const Color(0xFFB54708),
+                        'Buffer ready${displayStaffName != null ? ' • $displayStaffName' : ''}',
+                      ),
                 _ => (
                     const Color(0xFFF2F4F3),
                     const Color(0xFF475550),
@@ -703,82 +883,161 @@ class _QueueRowCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: const Color(0xFFE2E8E5)),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            path,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF1F2937),
-                            ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                path,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1F2937),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: stBg,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      stLabel,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: stFg,
+                                      ),
+                                    ),
+                                  ),
+                                  if (sel.overrideReason != null &&
+                                      sel.overrideReason!.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFEF3E2),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        'Override: ${sel.overrideReason}',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFFB54708),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: stBg,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              stLabel,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: stFg,
+                        ),
+                        const SizedBox(width: 8),
+                        if (sel.status == QueueStatus.waiting)
+                          FilledButton.tonal(
+                            onPressed: candidateStaff.isEmpty
+                                ? null
+                                : () => _pickStaffAndStart(
+                                      context,
+                                      i,
+                                      sel,
+                                      serviceName,
+                                      candidateStaff,
+                                      activeStaffId,
+                                    ),
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (sel.status == QueueStatus.waiting)
-                      FilledButton.tonal(
-                        onPressed: freeEligible.isEmpty
-                            ? null
-                            : () => _pickStaffAndStart(
-                                  context,
-                                  i,
-                                  sel,
-                                  serviceName,
-                                  freeEligible,
-                                  defaultStaffId,
+                            child: const Text('Start'),
+                          )
+                        else if (sel.status == QueueStatus.active)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (hasBuffer) ...[
+                                OutlinedButton(
+                                  onPressed: () => onBufferService(i),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                  ),
+                                  child: const Text('Buffer'),
                                 ),
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
+                                const SizedBox(width: 6),
+                              ],
+                              FilledButton(
+                                onPressed: () => onDoneService(i),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                child: const Text('Done'),
+                              ),
+                            ],
+                          )
+                        else if (sel.status == QueueStatus.buffering)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FilledButton.tonal(
+                                onPressed: () => onResumeService(i),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                child: const Text('Resume'),
+                              ),
+                              const SizedBox(width: 6),
+                              FilledButton(
+                                onPressed: () => onDoneService(i),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                child: const Text('Done'),
+                              ),
+                            ],
+                          )
+                        else
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 20,
+                            color: Color(0xFF067647),
                           ),
-                        ),
-                        child: const Text('Start'),
-                      )
-                    else if (sel.status == QueueStatus.active)
-                      FilledButton(
-                        onPressed: () => onDoneService(i),
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                        ),
-                        child: const Text('Done'),
-                      )
-                    else
-                      const Icon(
-                        Icons.check_circle_rounded,
-                        size: 20,
-                        color: Color(0xFF067647),
-                      ),
+                      ],
+                    ),
                   ],
                 ),
               );
@@ -1021,4 +1280,90 @@ class _StaffStatusCard extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _showOverrideReasonsDialog(
+  BuildContext context,
+  AppController controller,
+) async {
+  final reasons = List<String>.from(
+    controller.business?.effectiveOverrideReasons ??
+        Business.defaultOverrideReasons,
+  );
+  final addCtrl = TextEditingController();
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('Staff Override Reasons'),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Shown when a different staff starts a service that had a preferred staff selected.',
+                  style: TextStyle(fontSize: 12.5, color: Color(0xFF475550)),
+                ),
+                const SizedBox(height: 12),
+                for (var i = 0; i < reasons.length; i++)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(reasons[i]),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      onPressed: reasons.length <= 1
+                          ? null
+                          : () => setDialogState(() => reasons.removeAt(i)),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: addCtrl,
+                        decoration: const InputDecoration(
+                          hintText: 'Add reason…',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonal(
+                      onPressed: () {
+                        final text = addCtrl.text.trim();
+                        if (text.isEmpty || reasons.contains(text)) return;
+                        setDialogState(() {
+                          reasons.add(text);
+                          addCtrl.clear();
+                        });
+                      },
+                      child: const Text('Add'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await controller.updateOverrideReasons(reasons);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
+  addCtrl.dispose();
 }

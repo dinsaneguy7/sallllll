@@ -1,6 +1,6 @@
 # KioskKhata — Project Context & Domain Spec (`CONTEXT.md`)
 
-> **Schema Version:** `v1.4` | **Last Updated:** 2026-12-22
+> **Schema Version:** `v1.5` | **Last Updated:** 2026-12-22
 
 ## 1. Overview
 **KioskKhata** is an on-site, **100% offline** walk-in queue and staff management system for service businesses such as salons, grooming shops, and clinics. Everything runs locally on a single shop device with no cloud server or internet requirement.

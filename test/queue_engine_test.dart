@@ -378,12 +378,32 @@ void main() {
       QueueStatus.waiting,
     );
 
-    // Same staff (Ravi) can now start Service 1 continuously.
-    await controller.startServiceSelection(
+    // Same staff (Ravi) can now start Service 1 continuously with an override reason
+    // (since Sita was preferred for Facial).
+    await expectLater(
+      () => controller.startServiceSelection(
+        customerId: c1.id,
+        serviceIndex: 1,
+        staffId: ravi.id,
+        now: monday10am.add(const Duration(minutes: 20)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    final afterOverride = await controller.startServiceSelection(
       customerId: c1.id,
       serviceIndex: 1,
       staffId: ravi.id,
+      overrideReason: 'Preferred staff is busy',
       now: monday10am.add(const Duration(minutes: 20)),
+    );
+    expect(
+      afterOverride.effectiveServiceSelections[1].overrideReason,
+      'Preferred staff is busy',
+    );
+    expect(
+      afterOverride.effectiveServiceSelections[1].overrideOriginalStaffId,
+      sita.id,
     );
     final midSnap =
         controller.queueSnapshot(monday10am.add(const Duration(minutes: 20)));
@@ -449,5 +469,139 @@ void main() {
     expect(legacy.effectiveServiceSelections.length, 1);
     expect(legacy.effectiveServiceSelections.first.serviceNodeId, cut.id);
     expect(legacy.effectiveServiceSelections.first.preferredStaffId, ravi.id);
+  });
+
+  test('v1.5: buffer frees staff for same/other customers, prevents double-serving & enforces override reasons',
+      () async {
+    final color = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Hair Color',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 800,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 15,
+      bufferMin: 20,
+    );
+    final trim = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Trim',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 200,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 10,
+    );
+
+    final ravi = await controller.saveStaff(
+      name: 'Ravi',
+      phone: '9800000060',
+      providesAll: true,
+    );
+    final sita = await controller.saveStaff(
+      name: 'Sita',
+      phone: '9800000061',
+      providesAll: true,
+    );
+
+    final custA = await controller.registerCustomer(
+      name: 'Asha',
+      serviceSelections: [
+        QueueServiceSelection(
+          serviceNodeId: color.id,
+          preferredStaffId: ravi.id,
+        ),
+        QueueServiceSelection(
+          serviceNodeId: trim.id,
+          preferredStaffId: sita.id,
+        ),
+      ],
+      now: monday10am,
+    );
+    final custB = await controller.registerCustomer(
+      name: 'Bina',
+      serviceSelections: [
+        QueueServiceSelection(
+          serviceNodeId: trim.id,
+          preferredStaffId: ravi.id,
+        ),
+      ],
+      now: monday10am.add(const Duration(minutes: 1)),
+    );
+
+    // Start Asha's Hair Color with Ravi.
+    await controller.startServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      staffId: ravi.id,
+      now: monday10am,
+    );
+
+    // Rule C: Ravi cannot start Bina while hands-on with Asha.
+    await expectLater(
+      () => controller.startServiceSelection(
+        customerId: custB.id,
+        serviceIndex: 0,
+        staffId: ravi.id,
+        now: monday10am.add(const Duration(minutes: 5)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Rule E: Moving Asha's Hair Color to Buffer frees Ravi immediately.
+    final buffered = await controller.startServiceBuffer(
+      customerId: custA.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 10)),
+    );
+    expect(
+      buffered.effectiveServiceSelections[0].status,
+      QueueStatus.buffering,
+    );
+    final bufSnap =
+        controller.queueSnapshot(monday10am.add(const Duration(minutes: 10)));
+    expect(bufSnap.busyStaffIds, isNot(contains(ravi.id)));
+    expect(bufSnap.estimates[custA.id]?.statusBadge, 'In buffer');
+
+    // During buffer, Ravi can serve Bina!
+    await controller.startServiceSelection(
+      customerId: custB.id,
+      serviceIndex: 0,
+      staffId: ravi.id,
+      now: monday10am.add(const Duration(minutes: 11)),
+    );
+
+    // Rule D + 2A: While Asha's Hair Color is buffering, Sita can serve Asha's Trim (preferred Sita, no reason needed).
+    await controller.startServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 1,
+      staffId: sita.id,
+      now: monday10am.add(const Duration(minutes: 12)),
+    );
+
+    // Complete Bina and Asha's Trim, then resume & finish Asha's buffered Hair Color.
+    await controller.completeServiceSelection(
+      customerId: custB.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 21)),
+    );
+    await controller.completeServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 1,
+      now: monday10am.add(const Duration(minutes: 22)),
+    );
+    final resumed = await controller.resumeServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 30)),
+    );
+    expect(resumed.effectiveServiceSelections[0].status, QueueStatus.active);
+
+    final finished = await controller.completeServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 35)),
+    );
+    expect(finished.status, QueueStatus.done);
   });
 }
