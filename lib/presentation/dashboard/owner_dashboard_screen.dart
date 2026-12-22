@@ -524,11 +524,12 @@ class _QueueListPanel extends StatelessWidget {
                       serviceIndex: svcIndex,
                     ),
                   ),
-                  onUndoService: (svcIndex) => _runAction(
+                  onUndoService: (svcIndex, reason) => _runAction(
                     context,
                     () => controller.undoServiceStart(
                       customerId: c.id,
                       serviceIndex: svcIndex,
+                      reason: reason,
                     ),
                   ),
                   onHandoffService: (svcIndex, newStaffId, ownerPin) =>
@@ -549,11 +550,13 @@ class _QueueListPanel extends StatelessWidget {
                       preferredStaffId: preferredStaffId,
                     ),
                   ),
-                  onCancelService: (svcIndex) => _runAction(
+                  onCancelService: (svcIndex, reason, ownerPin) => _runAction(
                     context,
-                    () => controller.cancelServiceSelection(
+                    () => controller.cancelServiceSelectionWithPin(
                       customerId: c.id,
                       serviceIndex: svcIndex,
+                      reason: reason,
+                      ownerPin: ownerPin,
                     ),
                   ),
                   onHold: () => _runAction(
@@ -716,12 +719,13 @@ class _QueueRowCard extends StatelessWidget {
   final ValueChanged<int> onBufferService;
   final ValueChanged<int> onResumeService;
   final ValueChanged<int> onDoneService;
-  final ValueChanged<int> onUndoService;
+  final void Function(int serviceIndex, String reason) onUndoService;
   final void Function(int serviceIndex, String newStaffId, String ownerPin)
       onHandoffService;
   final void Function(String serviceNodeId, String? preferredStaffId)
       onAddService;
-  final ValueChanged<int> onCancelService;
+  final void Function(int serviceIndex, String reason, String ownerPin)
+      onCancelService;
   final VoidCallback onHold;
   final VoidCallback onLeft;
   final VoidCallback onChangeService;
@@ -990,6 +994,195 @@ class _QueueRowCard extends StatelessWidget {
     pinCtrl.dispose();
     if (confirmed == true && context.mounted) {
       onHandoffService(serviceIndex, chosenStaffId, pin);
+    }
+  }
+
+  Future<void> _showUndoDialog(
+    BuildContext context, {
+    required int serviceIndex,
+    required String serviceName,
+  }) async {
+    const presets = [
+      'Wrong service started',
+      'Wrong customer tapped',
+      'Customer not ready',
+    ];
+    final reasonCtrl = TextEditingController();
+    String? errText;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Undo start — $serviceName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Select or enter a reason to revert this service back to waiting:',
+                style: TextStyle(fontSize: 13, color: Color(0xFF475550)),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in presets)
+                    ActionChip(
+                      label: Text(p, style: const TextStyle(fontSize: 12)),
+                      onPressed: () {
+                        reasonCtrl.text = p;
+                        setDlgState(() => errText = null);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                decoration: InputDecoration(
+                  labelText: 'Reason (required)',
+                  errorText: errText,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) {
+                  if (errText != null) setDlgState(() => errText = null);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep Serving'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (reasonCtrl.text.trim().isEmpty) {
+                  setDlgState(() => errText = 'Reason is required.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Undo Start'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed == true && reason.isNotEmpty && context.mounted) {
+      onUndoService(serviceIndex, reason);
+    }
+  }
+
+  Future<void> _showCancelServiceDialog(
+    BuildContext context, {
+    required int serviceIndex,
+    required String serviceName,
+  }) async {
+    const presets = [
+      'Customer changed mind',
+      'Mistake / duplicate',
+      'Staff unavailable',
+    ];
+    final reasonCtrl = TextEditingController();
+    final pinCtrl = TextEditingController();
+    String? reasonErr;
+    String? pinErr;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Cancel $serviceName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Both a reason and Owner PIN are required to cancel a service:',
+                style: TextStyle(fontSize: 13, color: Color(0xFF475550)),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in presets)
+                    ActionChip(
+                      label: Text(p, style: const TextStyle(fontSize: 12)),
+                      onPressed: () {
+                        reasonCtrl.text = p;
+                        setDlgState(() => reasonErr = null);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                decoration: InputDecoration(
+                  labelText: 'Reason (required)',
+                  errorText: reasonErr,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) {
+                  if (reasonErr != null) setDlgState(() => reasonErr = null);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pinCtrl,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Owner PIN (required)',
+                  errorText: pinErr,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) {
+                  if (pinErr != null) setDlgState(() => pinErr = null);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep Service'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF9A3412),
+              ),
+              onPressed: () {
+                final rEmpty = reasonCtrl.text.trim().isEmpty;
+                final pEmpty = pinCtrl.text.trim().isEmpty;
+                if (rEmpty || pEmpty) {
+                  setDlgState(() {
+                    reasonErr = rEmpty ? 'Reason is required.' : null;
+                    pinErr = pEmpty ? 'Owner PIN is required.' : null;
+                  });
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Cancel Service'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    final pin = pinCtrl.text.trim();
+    reasonCtrl.dispose();
+    pinCtrl.dispose();
+    if (confirmed == true &&
+        reason.isNotEmpty &&
+        pin.isNotEmpty &&
+        context.mounted) {
+      onCancelService(serviceIndex, reason, pin);
     }
   }
 
@@ -1286,8 +1479,12 @@ class _QueueRowCard extends StatelessWidget {
                             children: [
                               if (selections.length > 1)
                                 IconButton(
-                                  tooltip: 'Cancel service',
-                                  onPressed: () => onCancelService(i),
+                                  tooltip: 'Cancel service (PIN & reason)',
+                                  onPressed: () => _showCancelServiceDialog(
+                                    context,
+                                    serviceIndex: i,
+                                    serviceName: serviceName,
+                                  ),
                                   icon: const Icon(
                                     Icons.close_rounded,
                                     size: 18,
@@ -1324,8 +1521,12 @@ class _QueueRowCard extends StatelessWidget {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               IconButton(
-                                tooltip: 'Undo start',
-                                onPressed: () => onUndoService(i),
+                                tooltip: 'Undo start (reason required)',
+                                onPressed: () => _showUndoDialog(
+                                  context,
+                                  serviceIndex: i,
+                                  serviceName: serviceName,
+                                ),
                                 icon: const Icon(
                                   Icons.undo_rounded,
                                   size: 18,
@@ -1339,7 +1540,7 @@ class _QueueRowCard extends StatelessWidget {
                                   serviceIndex: i,
                                   sel: sel,
                                   serviceName: serviceName,
-                                  candidateStaff: candidateStaff,
+                                  candidateStaff: eligiblePresent,
                                 ),
                                 icon: const Icon(
                                   Icons.swap_horiz_rounded,
@@ -1434,6 +1635,17 @@ class _QueueRowCard extends StatelessWidget {
               ),
             ],
           ),
+          if (customer.actionLogs.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              customer.actionLogs.last,
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: Color(0xFF6B7280),
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
           if (customer.status == QueueStatus.waiting) ...[
             const SizedBox(height: 8),
             Wrap(

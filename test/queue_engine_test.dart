@@ -664,21 +664,32 @@ void main() {
     );
     expect(resumedB.status, QueueStatus.waiting);
 
-    // UC-20: Start then Undo Start reverts service & customer back to waiting
+    // UC-20: Start then reject empty-reason Undo, then Undo Start with reason
     await controller.startServiceSelection(
       customerId: custA.id,
       serviceIndex: 0,
       staffId: ravi.id,
       now: monday10am.add(const Duration(minutes: 4)),
     );
+    await expectLater(
+      () => controller.undoServiceStart(
+        customerId: custA.id,
+        serviceIndex: 0,
+        reason: '   ',
+        now: monday10am.add(const Duration(minutes: 5)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
     final undone = await controller.undoServiceStart(
       customerId: custA.id,
       serviceIndex: 0,
+      reason: 'Wrong customer tapped',
       now: monday10am.add(const Duration(minutes: 5)),
     );
     expect(undone.status, QueueStatus.waiting);
     expect(undone.effectiveServiceSelections.first.status, QueueStatus.waiting);
     expect(undone.effectiveServiceSelections.first.assignedStaffId, isNull);
+    expect(undone.actionLogs.last, contains('Wrong customer tapped'));
 
     // UC-21: Re-start with Ravi, reject wrong PIN handoff, allow valid PIN handoff to Sita
     await controller.startServiceSelection(
@@ -737,12 +748,35 @@ void main() {
       serviceIndex: 0,
       now: monday10am.add(const Duration(minutes: 15)),
     );
-    final afterCancel = await controller.cancelServiceSelection(
+    await expectLater(
+      () => controller.cancelServiceSelectionWithPin(
+        customerId: custA.id,
+        serviceIndex: 1,
+        reason: 'Customer changed mind',
+        ownerPin: '9999',
+        now: monday10am.add(const Duration(minutes: 16)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+    await expectLater(
+      () => controller.cancelServiceSelectionWithPin(
+        customerId: custA.id,
+        serviceIndex: 1,
+        reason: '',
+        ownerPin: '1234',
+        now: monday10am.add(const Duration(minutes: 16)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+    final afterCancel = await controller.cancelServiceSelectionWithPin(
       customerId: custA.id,
       serviceIndex: 1,
+      reason: 'Customer changed mind',
+      ownerPin: '1234',
       now: monday10am.add(const Duration(minutes: 16)),
     );
     expect(afterCancel.effectiveServiceSelections.length, 1);
     expect(afterCancel.status, QueueStatus.done);
+    expect(afterCancel.actionLogs.last, contains('Customer changed mind'));
   });
 }

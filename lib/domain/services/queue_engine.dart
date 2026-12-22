@@ -1222,12 +1222,18 @@ class QueueEngine {
   }
 
   /// UC-20: Reverts an active (`serving`) service back to `waiting`.
+  /// Requires a non-empty [reason] logged into `actionLogs`.
   /// Reverts the parent customer back to `waiting` if no other service is started/done.
   Future<QueueCustomer> undoServiceStart({
     required String customerId,
     required int serviceIndex,
+    required String reason,
     DateTime? now,
   }) async {
+    final trimmedReason = reason.trim();
+    if (trimmedReason.isEmpty) {
+      throw QueueException('Please provide a reason to undo start.');
+    }
     final all = await _db.getQueueCustomers();
     final existing = all.where((c) => c.id == customerId).firstOrNull;
     if (existing == null) throw QueueException('Customer record not found.');
@@ -1241,6 +1247,12 @@ class QueueEngine {
     if (targetSel.status != QueueStatus.active) {
       throw QueueException('Only an actively serving service can be undone.');
     }
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final serviceName = nodes
+            .where((n) => n.id == targetSel.serviceNodeId)
+            .firstOrNull
+            ?.name ??
+        'Service';
 
     selections[serviceIndex] = targetSel.copyWith(
       status: QueueStatus.waiting,
@@ -1262,11 +1274,14 @@ class QueueEngine {
         .firstOrNull;
 
     final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final nextLogs = List<String>.from(existing.actionLogs)
+      ..add('Undo $serviceName: $trimmedReason');
     final updated = existing.copyWith(
       status: anyStartedOrDone ? QueueStatus.active : QueueStatus.waiting,
       assignedStaffId: nextActiveStaff,
       clearAssignedStaff: nextActiveStaff == null,
       serviceSelections: selections,
+      actionLogs: nextLogs,
       updatedAt: iso,
     );
     await _db.saveQueueCustomer(updated);
@@ -1393,13 +1408,20 @@ class QueueEngine {
   }
 
   /// UC-25: Removes a waiting service from a waiting or active customer.
+  /// Requires a non-empty [reason] logged into `actionLogs`.
+  /// Caller must verify Owner PIN before calling this method.
   /// Blocks removing the last remaining service (use Left instead).
   /// Auto-completes the customer if all remaining services are already Done.
   Future<QueueCustomer> cancelServiceSelection({
     required String customerId,
     required int serviceIndex,
+    required String reason,
     DateTime? now,
   }) async {
+    final trimmedReason = reason.trim();
+    if (trimmedReason.isEmpty) {
+      throw QueueException('Please provide a reason to cancel this service.');
+    }
     final all = await _db.getQueueCustomers();
     final existing = all.where((c) => c.id == customerId).firstOrNull;
     if (existing == null) throw QueueException('Customer record not found.');
@@ -1417,6 +1439,14 @@ class QueueEngine {
         'Cannot cancel the only service. Mark the customer as Left instead.',
       );
     }
+
+    final targetSel = selections[serviceIndex];
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final serviceName = nodes
+            .where((n) => n.id == targetSel.serviceNodeId)
+            .firstOrNull
+            ?.name ??
+        'Service';
 
     selections.removeAt(serviceIndex);
 
@@ -1436,6 +1466,8 @@ class QueueEngine {
         .firstOrNull;
 
     final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final nextLogs = List<String>.from(existing.actionLogs)
+      ..add('Canceled $serviceName: $trimmedReason');
     final updated = existing.copyWith(
       serviceNodeId: selections.first.serviceNodeId,
       status: nextStatus,
@@ -1443,6 +1475,7 @@ class QueueEngine {
       clearAssignedStaff: nextActiveStaff == null,
       completedAt: allDone ? iso : existing.completedAt,
       serviceSelections: selections,
+      actionLogs: nextLogs,
       updatedAt: iso,
     );
     await _db.saveQueueCustomer(updated);

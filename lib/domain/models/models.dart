@@ -752,6 +752,7 @@ class QueueCustomer {
     this.startedAt,
     this.completedAt,
     this.leftAt,
+    this.actionLogs = const [],
     required this.updatedAt,
   });
 
@@ -772,6 +773,8 @@ class QueueCustomer {
   final String? startedAt;
   final String? completedAt;
   final String? leftAt;
+  /// Audit notes for Undo Start / Cancel Service actions (`v1.7`).
+  final List<String> actionLogs;
   final String updatedAt;
 
   /// Backwards-compatible accessor returning [serviceSelections] when present,
@@ -809,6 +812,7 @@ class QueueCustomer {
     String? startedAt,
     String? completedAt,
     String? leftAt,
+    List<String>? actionLogs,
     String? updatedAt,
   }) {
     final nextSelections = serviceSelections ?? this.serviceSelections;
@@ -832,6 +836,7 @@ class QueueCustomer {
       startedAt: startedAt ?? this.startedAt,
       completedAt: completedAt ?? this.completedAt,
       leftAt: leftAt ?? this.leftAt,
+      actionLogs: actionLogs ?? this.actionLogs,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -855,6 +860,7 @@ class QueueCustomer {
       'started_at': startedAt,
       'completed_at': completedAt,
       'left_at': leftAt,
+      'action_logs_json': jsonEncode(actionLogs),
       'updated_at': updatedAt,
     };
   }
@@ -898,6 +904,14 @@ class QueueCustomer {
         ),
       ];
     }
+    List<String> parsedActionLogs = const [];
+    final rawActionLogs = map['action_logs_json'];
+    if (rawActionLogs is String && rawActionLogs.isNotEmpty) {
+      final decodedLogs = jsonDecode(rawActionLogs);
+      if (decodedLogs is List) {
+        parsedActionLogs = decodedLogs.map((e) => e.toString()).toList();
+      }
+    }
     return QueueCustomer(
       id: map['id'] as String,
       businessId: map['business_id'] as String,
@@ -914,6 +928,7 @@ class QueueCustomer {
       startedAt: map['started_at'] as String?,
       completedAt: map['completed_at'] as String?,
       leftAt: map['left_at'] as String?,
+      actionLogs: parsedActionLogs,
       updatedAt: map['updated_at'] as String,
     );
   }

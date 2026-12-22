@@ -473,11 +473,13 @@ class AppController extends ChangeNotifier {
   Future<QueueCustomer> undoServiceStart({
     required String customerId,
     required int serviceIndex,
+    required String reason,
     DateTime? now,
   }) async {
     final updated = await queueEngine.undoServiceStart(
       customerId: customerId,
       serviceIndex: serviceIndex,
+      reason: reason,
       now: now,
     );
     await refresh();
@@ -528,14 +530,27 @@ class AppController extends ChangeNotifier {
     return updated;
   }
 
-  Future<QueueCustomer> cancelServiceSelection({
+  Future<QueueCustomer> cancelServiceSelectionWithPin({
     required String customerId,
     required int serviceIndex,
+    required String reason,
+    required String ownerPin,
     DateTime? now,
   }) async {
+    if (reason.trim().isEmpty) {
+      throw QueueException('Please provide a reason to cancel this service.');
+    }
+    final trimmedPin = ownerPin.trim();
+    final pinValid = owners.any(
+      (o) => PinHasher.verifyPin(trimmedPin, o.pinSalt, o.pinHash),
+    );
+    if (!pinValid) {
+      throw QueueException('Invalid Owner PIN.');
+    }
     final updated = await queueEngine.cancelServiceSelection(
       customerId: customerId,
       serviceIndex: serviceIndex,
+      reason: reason,
       now: now,
     );
     await refresh();
