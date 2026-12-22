@@ -25,7 +25,6 @@ class CustomerKioskScreen extends StatefulWidget {
 class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   final _nameController = TextEditingController();
   int _mode = 0; // 0 = New Walk-In, 1 = Edit Booking
-  final List<ServiceNode> _breadcrumb = [];
   final List<QueueServiceSelection> _selections = [];
   String? _editCustomerId;
   bool _loadedEditCustomer = false;
@@ -63,9 +62,6 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     super.dispose();
   }
 
-  String? get _currentParentId =>
-      _breadcrumb.isEmpty ? null : _breadcrumb.last.id;
-
   void _hydrateFromCustomer(QueueCustomer customer) {
     _nameController.text = customer.name;
     _selections
@@ -76,7 +72,6 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
           preferredStaffId: s.preferredStaffId,
         ),
       ));
-    _breadcrumb.clear();
     _errorText = null;
   }
 
@@ -86,7 +81,6 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
       _editCustomerId = null;
       _loadedEditCustomer = false;
       _nameController.clear();
-      _breadcrumb.clear();
       _selections.clear();
       _lastTicket = null;
       _errorText = null;
@@ -97,7 +91,6 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     setState(() {
       _mode = mode;
       _lastTicket = null;
-      _breadcrumb.clear();
       _errorText = null;
       if (mode == 0) {
         _editCustomerId = null;
@@ -117,12 +110,9 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   }
 
   void _onTapTreeNode(ServiceNode node) {
+    if (node.hasChildren) return;
     setState(() {
       _errorText = null;
-      if (node.hasChildren) {
-        _breadcrumb.add(node);
-        return;
-      }
       final existingIdx =
           _selections.indexWhere((s) => s.serviceNodeId == node.id);
       if (existingIdx >= 0) {
@@ -300,7 +290,6 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   }) {
     final allNodes = controller.serviceNodes;
     final allImages = controller.serviceNodeImages;
-    final children = ServiceTreeService.childrenOf(allNodes, _currentParentId);
     final waiting = snapshot.waitingCustomers;
     final excludeId = isEdit ? _editCustomerId : null;
 
@@ -483,7 +472,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Step 3: Browse & Add Services from Tree
+          // Step 3: Always-Expanded Service Tree (tap any service directly to add)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -500,121 +489,21 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  _buildBreadcrumbBar(),
-                  const SizedBox(height: 10),
-                  if (children.isEmpty)
+                  if (ServiceTreeService.childrenOf(allNodes, null).isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        'No services available here.',
+                        'No services available yet.',
                         style: TextStyle(color: Color(0xFF6B7772)),
                       ),
                     )
                   else
-                    ...children.map((node) {
-                      final imgs = ServiceTreeService.effectiveImages(
-                        allNodes,
-                        allImages,
-                        node,
-                      );
-                      final thumb = imgs.isEmpty ? null : imgs.first;
-                      final isSelected = _selections
-                          .any((s) => s.serviceNodeId == node.id);
-                      final price =
-                          ServiceTreeService.effectivePrice(allNodes, node);
-                      final range = node.isLeaf
-                          ? ServiceTreeService.durationRange(node)
-                          : null;
-
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => _onTapTreeNode(node),
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? const Color(0xFFEAF5F3)
-                                  : const Color(0xFFF9FBFA),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isSelected
-                                    ? const Color(0xFF0F766E)
-                                    : const Color(0xFFDCE4E0),
-                                width: isSelected ? 1.8 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                ServiceImageThumbnail(
-                                  image: thumb,
-                                  width: 50,
-                                  height: 50,
-                                  borderRadius: 10,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        node.name,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 15,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        node.hasChildren
-                                            ? 'Tap to open category'
-                                            : 'Price: ${price ?? '-'} • ${range?.formatLabel() ?? '-'}',
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          color: Color(0xFF52605A),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (!node.hasChildren && isSelected)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    margin: const EdgeInsets.only(right: 6),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF0F766E),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Text(
-                                      'Added',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                Icon(
-                                  node.hasChildren
-                                      ? Icons.chevron_right_rounded
-                                      : (isSelected
-                                          ? Icons.check_circle_rounded
-                                          : Icons.add_circle_outline_rounded),
-                                  color: isSelected
-                                      ? const Color(0xFF0F766E)
-                                      : const Color(0xFF7B8782),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
+                    ..._buildExpandedTreeNodes(
+                      allNodes: allNodes,
+                      allImages: allImages,
+                      parentId: null,
+                      depth: 0,
+                    ),
                 ],
               ),
             ),
@@ -650,27 +539,163 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     );
   }
 
-  Widget _buildBreadcrumbBar() {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        ActionChip(
-          label: const Text('All'),
-          onPressed: () => setState(() => _breadcrumb.clear()),
-        ),
-        for (var i = 0; i < _breadcrumb.length; i++) ...[
-          const Icon(Icons.chevron_right_rounded, size: 18),
-          ActionChip(
-            label: Text(_breadcrumb[i].name),
-            onPressed: () => setState(
-              () => _breadcrumb.removeRange(i + 1, _breadcrumb.length),
+  List<Widget> _buildExpandedTreeNodes({
+    required List<ServiceNode> allNodes,
+    required List<ServiceNodeImage> allImages,
+    required String? parentId,
+    required int depth,
+  }) {
+    final nodes = ServiceTreeService.childrenOf(allNodes, parentId);
+    final widgets = <Widget>[];
+    final indent = (depth * 18.0).clamp(0.0, 72.0);
+
+    for (final node in nodes) {
+      final imgs = ServiceTreeService.effectiveImages(
+        allNodes,
+        allImages,
+        node,
+      );
+      final thumb = imgs.isEmpty ? null : imgs.first;
+
+      if (node.hasChildren) {
+        final commonPriceLabel = node.samePrice && node.commonPrice != null
+            ? ' • Common Price: ${node.commonPrice}'
+            : '';
+        widgets.add(
+          Padding(
+            padding: EdgeInsets.only(left: indent, top: depth == 0 ? 8 : 6, bottom: 6),
+            child: Row(
+              children: [
+                if (thumb != null) ...[
+                  ServiceImageThumbnail(
+                    image: thumb,
+                    width: 28,
+                    height: 28,
+                    borderRadius: 6,
+                  ),
+                  const SizedBox(width: 8),
+                ] else ...[
+                  const Icon(
+                    Icons.folder_open_rounded,
+                    size: 18,
+                    color: Color(0xFF0F766E),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(
+                    '${node.name}$commonPriceLabel',
+                    style: TextStyle(
+                      fontSize: depth == 0 ? 14.5 : 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F514B),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ],
-    );
+        );
+        widgets.addAll(
+          _buildExpandedTreeNodes(
+            allNodes: allNodes,
+            allImages: allImages,
+            parentId: node.id,
+            depth: depth + 1,
+          ),
+        );
+      } else {
+        final isSelected = _selections.any((s) => s.serviceNodeId == node.id);
+        final price = ServiceTreeService.effectivePrice(allNodes, node);
+        final range = ServiceTreeService.durationRange(node);
+        widgets.add(
+          Padding(
+            padding: EdgeInsets.only(left: indent, bottom: 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _onTapTreeNode(node),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? const Color(0xFFEAF5F3)
+                      : const Color(0xFFF9FBFA),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isSelected
+                        ? const Color(0xFF0F766E)
+                        : const Color(0xFFDCE4E0),
+                    width: isSelected ? 1.8 : 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    ServiceImageThumbnail(
+                      image: thumb,
+                      width: 44,
+                      height: 44,
+                      borderRadius: 9,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            node.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Price: ${price ?? '-'} • ${range?.formatLabel() ?? '-'}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF52605A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isSelected)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F766E),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Added',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    Icon(
+                      isSelected
+                          ? Icons.check_circle_rounded
+                          : Icons.add_circle_outline_rounded,
+                      color: isSelected
+                          ? const Color(0xFF0F766E)
+                          : const Color(0xFF7B8782),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    return widgets;
   }
 }
 

@@ -355,6 +355,40 @@ class AppController extends ChangeNotifier {
     return updated;
   }
 
+  Future<QueueCustomer> startServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    required String staffId,
+    DateTime? now,
+  }) async {
+    if (business == null) {
+      throw QueueException('Store details must be configured first.');
+    }
+    final updated = await queueEngine.startServiceSelection(
+      customerId: customerId,
+      serviceIndex: serviceIndex,
+      staffId: staffId,
+      business: business!,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> completeServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.completeServiceSelection(
+      customerId: customerId,
+      serviceIndex: serviceIndex,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
   Future<QueueCustomer> startCustomer({
     required String customerId,
     DateTime? now,

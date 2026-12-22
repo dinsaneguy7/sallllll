@@ -387,10 +387,10 @@ CREATE INDEX idx_staff_business    ON staff (business_id, is_active, attendance_
 CREATE INDEX idx_perm_service      ON staff_service_permissions (service_node_id);
 ```
 
-### Note on Runtime Adapter (`v1.3`)
-- Live Flutter runtime uses `LocalDatabase` (`shared_preferences` JSON tables matching `v1.3` including `kk_service_node_images`, `kk_daily_counters`, `kk_queue_customers` with `service_selections_json` for multi-service + per-service staff preferences, and nullable `staff_code`/`password_hash`/`password_salt` on `staff`).
-- `QueueCustomer.fromJson` auto-hydrates legacy `v1.2` single-service rows into a 1-element `serviceSelections` list (zero breaking migration).
-- Live store (`is_live = 1`) auto-opens `OwnerDashboardScreen` without PIN; Setup Hub remains PIN-gated, and Staff self-service status toggles use `StaffLoginScreen` + `StaffStatusScreen`.
+### Note on Runtime Adapter (`v1.4`)
+- Live Flutter runtime uses `LocalDatabase` (`shared_preferences` JSON tables matching `v1.4` including `kk_service_node_images`, `kk_daily_counters`, `kk_queue_customers` with `service_selections_json` holding per-service `status`/`assigned_staff_id`/`started_at`/`completed_at`, and nullable `staff_code`/`password_hash`/`password_salt` on `staff`).
+- `QueueCustomer.fromJson` auto-hydrates legacy `v1.2`/`v1.3` rows safely (zero breaking migration).
+- Started (`active`) customers cannot be marked `Left`. Each service inside a multi-service ticket can be started/completed independently by its chosen staff.
 
 ### Mapping from Prototype `localStorage['kk']` → Relational `v1.2`
 | Prototype Key (`KioskKhata.html`) | Normalized Table / Column | Notes |

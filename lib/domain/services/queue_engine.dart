@@ -275,56 +275,141 @@ class QueueEngine {
     final busyStaffIds = <String>{};
     final estimates = <String, QueueEstimate>{};
 
-    // Track active customers & running-late status
+    // Track active customers, per-service active staff & running-late status
     for (final c in todayCustomers) {
       if (c.status != QueueStatus.active) continue;
-      final staffId = c.assignedStaffId;
       final selections = c.effectiveServiceSelections;
-      var bestMin = 0;
-      var worstMin = 0;
+      final activeSelEsts = <ServiceSelectionEstimate>[];
+      int? earliestBestMs;
+      int? latestWorstMs;
+      var anyLate = false;
+      String? primaryStaffId = c.assignedStaffId;
+
       for (final sel in selections) {
         final node = nodesById[sel.serviceNodeId];
         final range =
             node != null ? ServiceTreeService.durationRange(node) : null;
-        bestMin += range?.bestMin ?? 1;
-        worstMin += range?.worstMin ?? (range?.bestMin ?? 1);
-      }
-      if (bestMin <= 0) bestMin = 1;
-      if (worstMin < bestMin) worstMin = bestMin;
+        final sBestMin = range?.bestMin ?? 1;
+        final sWorstMin = range?.worstMin ?? sBestMin;
 
-      final started =
-          c.startedAt != null ? DateTime.tryParse(c.startedAt!) : null;
-      final startedMs = started?.millisecondsSinceEpoch ?? nowMs;
-      final finishBestMs = startedMs + bestMin * 60000;
-      final finishWorstMs = startedMs + worstMin * 60000;
-      final isLate = nowMs > finishWorstMs;
-
-      if (staffId != null) {
-        busyStaffIds.add(staffId);
-        availBest[staffId] = finishBestMs > nowMs ? finishBestMs : nowMs;
-        availWorst[staffId] = finishWorstMs > nowMs ? finishWorstMs : nowMs;
-      }
-
-      estimates[c.id] = QueueEstimate(
-        status: QueueEtaStatus.estimated,
-        staffId: staffId,
-        bestAt: DateTime.fromMillisecondsSinceEpoch(finishBestMs),
-        worstAt: DateTime.fromMillisecondsSinceEpoch(finishWorstMs),
-        queuePosition: 0,
-        canStart: false,
-        isRunningLate: isLate,
-        selectionEstimates: [
-          for (final sel in selections)
+        if (sel.status == QueueStatus.done) {
+          activeSelEsts.add(
             ServiceSelectionEstimate(
               serviceNodeId: sel.serviceNodeId,
               status: QueueEtaStatus.estimated,
               preferredStaffId: sel.preferredStaffId,
-              staffId: sel.assignedStaffId ?? staffId,
+              staffId: sel.assignedStaffId ?? c.assignedStaffId,
+            ),
+          );
+          continue;
+        }
+
+        if (sel.status == QueueStatus.active) {
+          final staffId = sel.assignedStaffId ?? c.assignedStaffId;
+          final started = sel.startedAt != null
+              ? DateTime.tryParse(sel.startedAt!)
+              : (c.startedAt != null ? DateTime.tryParse(c.startedAt!) : null);
+          final startedMs = started?.millisecondsSinceEpoch ?? nowMs;
+          final finishBestMs = startedMs + sBestMin * 60000;
+          final finishWorstMs = startedMs + sWorstMin * 60000;
+          if (nowMs > finishWorstMs) anyLate = true;
+          if (earliestBestMs == null || finishBestMs < earliestBestMs) {
+            earliestBestMs = finishBestMs;
+          }
+          if (latestWorstMs == null || finishWorstMs > latestWorstMs) {
+            latestWorstMs = finishWorstMs;
+          }
+          if (staffId != null) {
+            primaryStaffId ??= staffId;
+            busyStaffIds.add(staffId);
+            final clampedBest = finishBestMs > nowMs ? finishBestMs : nowMs;
+            final clampedWorst = finishWorstMs > nowMs ? finishWorstMs : nowMs;
+            if (clampedBest > (availBest[staffId] ?? nowMs)) {
+              availBest[staffId] = clampedBest;
+            }
+            if (clampedWorst > (availWorst[staffId] ?? nowMs)) {
+              availWorst[staffId] = clampedWorst;
+            }
+          }
+          activeSelEsts.add(
+            ServiceSelectionEstimate(
+              serviceNodeId: sel.serviceNodeId,
+              status: QueueEtaStatus.estimated,
+              preferredStaffId: sel.preferredStaffId,
+              staffId: staffId,
               bestAt: DateTime.fromMillisecondsSinceEpoch(finishBestMs),
               worstAt: DateTime.fromMillisecondsSinceEpoch(finishWorstMs),
             ),
-        ],
-        statusBadge: isLate ? 'Running late' : 'Serving',
+          );
+          continue;
+        }
+
+        // Remaining waiting service on an active customer: project onto staff availability.
+        final eligible = presentStaff.where((s) {
+          final canDo = isStaffEligibleForLeaf(
+            staff: s,
+            leafNodeId: sel.serviceNodeId,
+            allNodes: nodes,
+            allPermissions: permissions,
+          );
+          final prefOk =
+              sel.preferredStaffId == null || sel.preferredStaffId == s.id;
+          return canDo && prefOk;
+        }).toList();
+        if (eligible.isEmpty) {
+          activeSelEsts.add(
+            ServiceSelectionEstimate(
+              serviceNodeId: sel.serviceNodeId,
+              status: QueueEtaStatus.noEligibleStaff,
+              preferredStaffId: sel.preferredStaffId,
+            ),
+          );
+        } else {
+          eligible.sort((a, b) {
+            final wCmp = (availWorst[a.id] ?? nowMs)
+                .compareTo(availWorst[b.id] ?? nowMs);
+            if (wCmp != 0) return wCmp;
+            return (availBest[a.id] ?? nowMs)
+                .compareTo(availBest[b.id] ?? nowMs);
+          });
+          final chosen = eligible.first;
+          final startB = availBest[chosen.id] ?? nowMs;
+          final startW = availWorst[chosen.id] ?? nowMs;
+          final endB = startB + sBestMin * 60000;
+          final endW = startW + sWorstMin * 60000;
+          if (earliestBestMs == null || endB < earliestBestMs) {
+            earliestBestMs = endB;
+          }
+          if (latestWorstMs == null || endW > latestWorstMs) {
+            latestWorstMs = endW;
+          }
+          activeSelEsts.add(
+            ServiceSelectionEstimate(
+              serviceNodeId: sel.serviceNodeId,
+              status: QueueEtaStatus.estimated,
+              preferredStaffId: sel.preferredStaffId,
+              staffId: chosen.id,
+              bestAt: DateTime.fromMillisecondsSinceEpoch(startB),
+              worstAt: DateTime.fromMillisecondsSinceEpoch(startW),
+            ),
+          );
+        }
+      }
+
+      final hasActiveSel =
+          selections.any((s) => s.status == QueueStatus.active);
+      estimates[c.id] = QueueEstimate(
+        status: QueueEtaStatus.estimated,
+        staffId: primaryStaffId,
+        bestAt: DateTime.fromMillisecondsSinceEpoch(earliestBestMs ?? nowMs),
+        worstAt: DateTime.fromMillisecondsSinceEpoch(latestWorstMs ?? nowMs),
+        queuePosition: 0,
+        canStart: false,
+        isRunningLate: anyLate,
+        selectionEstimates: activeSelEsts,
+        statusBadge: anyLate
+            ? 'Running late'
+            : (hasActiveSel ? 'Serving' : 'Between services'),
       );
     }
 
@@ -685,6 +770,136 @@ class QueueEngine {
     );
   }
 
+  /// Starts one specific service selection for a customer (`v1.4`).
+  /// Allows multi-service tracking per staff; if all services are served by the
+  /// same staff, they can click Start continuously as each previous service completes.
+  Future<QueueCustomer> startServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    required String staffId,
+    required Business business,
+    DateTime? now,
+  }) async {
+    final clock = now ?? DateTime.now();
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) {
+      throw QueueException('Customer record not found.');
+    }
+    if (existing.status == QueueStatus.done ||
+        existing.status == QueueStatus.left) {
+      throw QueueException('Customer already finished or left.');
+    }
+
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    );
+    if (serviceIndex < 0 || serviceIndex >= selections.length) {
+      throw QueueException('Invalid service selection.');
+    }
+    final targetSel = selections[serviceIndex];
+    if (targetSel.status != QueueStatus.waiting) {
+      throw QueueException('This service has already been started or completed.');
+    }
+
+    final staffList = await _db.getStaff();
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final perms = await _db.getPermissions();
+    final staff = staffList.where((s) => s.id == staffId).firstOrNull;
+    if (staff == null || !isStaffPresent(staff, clock, business)) {
+      throw QueueException('Selected staff member is not currently present.');
+    }
+    if (!isStaffEligibleForLeaf(
+      staff: staff,
+      leafNodeId: targetSel.serviceNodeId,
+      allNodes: nodes,
+      allPermissions: perms,
+    )) {
+      throw QueueException(
+        'Selected staff member cannot perform this service.',
+      );
+    }
+
+    final snapshot = computeSnapshot(
+      business: business,
+      staffList: staffList,
+      nodes: nodes,
+      permissions: perms,
+      customers: all,
+      now: clock,
+    );
+    if (snapshot.busyStaffIds.contains(staffId)) {
+      throw QueueException('${staff.name} is currently busy with another service.');
+    }
+
+    final iso = clock.toUtc().toIso8601String();
+    selections[serviceIndex] = targetSel.copyWith(
+      status: QueueStatus.active,
+      assignedStaffId: staffId,
+      startedAt: iso,
+    );
+
+    final updated = existing.copyWith(
+      status: QueueStatus.active,
+      assignedStaffId: existing.assignedStaffId ?? staffId,
+      startedAt: existing.startedAt ?? iso,
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// Marks one specific active service selection as Done (`v1.4`).
+  /// Marks the parent customer Done automatically once every service is Done.
+  Future<QueueCustomer> completeServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    if (existing.status == QueueStatus.done ||
+        existing.status == QueueStatus.left) {
+      throw QueueException('Customer already finished or left.');
+    }
+
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    );
+    if (serviceIndex < 0 || serviceIndex >= selections.length) {
+      throw QueueException('Invalid service selection.');
+    }
+    final targetSel = selections[serviceIndex];
+    if (targetSel.status != QueueStatus.active) {
+      throw QueueException('Only an active service can be marked Done.');
+    }
+
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    selections[serviceIndex] = targetSel.copyWith(
+      status: QueueStatus.done,
+      completedAt: iso,
+    );
+
+    final allDone = selections.every((s) => s.status == QueueStatus.done);
+    final nextActiveStaff = selections
+        .where((s) => s.status == QueueStatus.active)
+        .map((s) => s.assignedStaffId)
+        .firstOrNull;
+
+    final updated = existing.copyWith(
+      status: allDone ? QueueStatus.done : QueueStatus.active,
+      assignedStaffId: nextActiveStaff,
+      clearAssignedStaff: !allDone && nextActiveStaff == null,
+      completedAt: allDone ? iso : existing.completedAt,
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
   /// Starts service for a waiting customer (E-011).
   /// Enforces that:
   /// 1. customer has an estimated staff assignment
@@ -733,15 +948,15 @@ class QueueEngine {
       );
     }
 
-    final iso = clock.toUtc().toIso8601String();
-    final updated = existing.copyWith(
-      status: QueueStatus.active,
-      assignedStaffId: est.staffId,
-      startedAt: iso,
-      updatedAt: iso,
+    final firstWaitingIdx = existing.effectiveServiceSelections
+        .indexWhere((s) => s.status == QueueStatus.waiting);
+    return startServiceSelection(
+      customerId: customerId,
+      serviceIndex: firstWaitingIdx < 0 ? 0 : firstWaitingIdx,
+      staffId: est.staffId!,
+      business: business,
+      now: clock,
     );
-    await _db.saveQueueCustomer(updated);
-    return updated;
   }
 
   Future<QueueCustomer> completeCustomer({
@@ -755,9 +970,17 @@ class QueueEngine {
       throw QueueException('Only an active customer can be marked Done.');
     }
     final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updatedSelections = existing.effectiveServiceSelections
+        .map(
+          (s) => s.status == QueueStatus.done
+              ? s
+              : s.copyWith(status: QueueStatus.done, completedAt: iso),
+        )
+        .toList();
     final updated = existing.copyWith(
       status: QueueStatus.done,
       completedAt: iso,
+      serviceSelections: updatedSelections,
       updatedAt: iso,
     );
     await _db.saveQueueCustomer(updated);
@@ -771,6 +994,11 @@ class QueueEngine {
     final all = await _db.getQueueCustomers();
     final existing = all.where((c) => c.id == customerId).firstOrNull;
     if (existing == null) throw QueueException('Customer record not found.');
+    if (existing.status == QueueStatus.active) {
+      throw QueueException(
+        'Cannot mark a customer as Left once service has started.',
+      );
+    }
     if (existing.status == QueueStatus.done ||
         existing.status == QueueStatus.left) {
       throw QueueException('Customer already finished or left.');

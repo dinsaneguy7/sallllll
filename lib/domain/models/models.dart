@@ -601,17 +601,25 @@ class DailyCounter {
 }
 
 /// A single bookable leaf service selected by a walk-in customer, along with
-/// its own optional preferred staff member (`null` = Anyone / Fastest).
+/// its own optional preferred staff member (`null` = Anyone / Fastest) and
+/// individual start/complete lifecycle (`v1.4`).
 class QueueServiceSelection {
   const QueueServiceSelection({
     required this.serviceNodeId,
     this.preferredStaffId,
     this.assignedStaffId,
+    this.status = QueueStatus.waiting,
+    this.startedAt,
+    this.completedAt,
   });
 
   final String serviceNodeId;
   final String? preferredStaffId;
   final String? assignedStaffId;
+  /// Individual service progress: `waiting` | `active` | `done`.
+  final QueueStatus status;
+  final String? startedAt;
+  final String? completedAt;
 
   QueueServiceSelection copyWith({
     String? serviceNodeId,
@@ -619,6 +627,9 @@ class QueueServiceSelection {
     bool clearPreferredStaff = false,
     String? assignedStaffId,
     bool clearAssignedStaff = false,
+    QueueStatus? status,
+    String? startedAt,
+    String? completedAt,
   }) {
     return QueueServiceSelection(
       serviceNodeId: serviceNodeId ?? this.serviceNodeId,
@@ -628,6 +639,9 @@ class QueueServiceSelection {
       assignedStaffId: clearAssignedStaff
           ? null
           : (assignedStaffId ?? this.assignedStaffId),
+      status: status ?? this.status,
+      startedAt: startedAt ?? this.startedAt,
+      completedAt: completedAt ?? this.completedAt,
     );
   }
 
@@ -635,14 +649,29 @@ class QueueServiceSelection {
         'service_node_id': serviceNodeId,
         'preferred_staff_id': preferredStaffId,
         'assigned_staff_id': assignedStaffId,
+        'status': status.dbValue,
+        'started_at': startedAt,
+        'completed_at': completedAt,
       };
 
-  factory QueueServiceSelection.fromJson(Map<String, dynamic> map) =>
-      QueueServiceSelection(
-        serviceNodeId: map['service_node_id'] as String,
-        preferredStaffId: map['preferred_staff_id'] as String?,
-        assignedStaffId: map['assigned_staff_id'] as String?,
-      );
+  factory QueueServiceSelection.fromJson(
+    Map<String, dynamic> map, {
+    QueueStatus fallbackStatus = QueueStatus.waiting,
+    String? fallbackStartedAt,
+    String? fallbackCompletedAt,
+  }) {
+    final rawStatus = map['status'] as String?;
+    return QueueServiceSelection(
+      serviceNodeId: map['service_node_id'] as String,
+      preferredStaffId: map['preferred_staff_id'] as String?,
+      assignedStaffId: map['assigned_staff_id'] as String?,
+      status: rawStatus == null
+          ? fallbackStatus
+          : QueueStatusCodec.fromDb(rawStatus),
+      startedAt: (map['started_at'] as String?) ?? fallbackStartedAt,
+      completedAt: (map['completed_at'] as String?) ?? fallbackCompletedAt,
+    );
+  }
 }
 
 class QueueCustomer {
@@ -773,6 +802,11 @@ class QueueCustomer {
     final legacyServiceId = map['service_node_id'] as String;
     final legacyPrefId = map['preferred_staff_id'] as String?;
     final legacyAssignedId = map['assigned_staff_id'] as String?;
+    final legacyStatus = QueueStatusCodec.fromDb(map['status'] as String?);
+    final legacyStartedAt = map['started_at'] as String?;
+    final legacyCompletedAt = map['completed_at'] as String?;
+    final selectionFallbackStatus =
+        legacyStatus == QueueStatus.left ? QueueStatus.waiting : legacyStatus;
     List<QueueServiceSelection> parsedSelections = const [];
     final rawSelections = map['service_selections_json'];
     if (rawSelections is String && rawSelections.isNotEmpty) {
@@ -783,6 +817,9 @@ class QueueCustomer {
             .map(
               (e) => QueueServiceSelection.fromJson(
                 Map<String, dynamic>.from(e),
+                fallbackStatus: selectionFallbackStatus,
+                fallbackStartedAt: legacyStartedAt,
+                fallbackCompletedAt: legacyCompletedAt,
               ),
             )
             .toList();
@@ -794,6 +831,9 @@ class QueueCustomer {
           serviceNodeId: legacyServiceId,
           preferredStaffId: legacyPrefId,
           assignedStaffId: legacyAssignedId,
+          status: selectionFallbackStatus,
+          startedAt: legacyStartedAt,
+          completedAt: legacyCompletedAt,
         ),
       ];
     }
@@ -935,8 +975,28 @@ class QueueSnapshot {
 
   QueueCustomer? activeForStaff(String staffId) {
     for (final c in todayCustomers) {
-      if (c.status == QueueStatus.active && c.assignedStaffId == staffId) {
+      if (c.status != QueueStatus.active) continue;
+      final selections = c.effectiveServiceSelections;
+      if (selections.any(
+        (s) => s.status == QueueStatus.active && s.assignedStaffId == staffId,
+      )) {
         return c;
+      }
+      if (c.assignedStaffId == staffId &&
+          !selections.any((s) => s.status == QueueStatus.active)) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  QueueServiceSelection? activeSelectionForStaff(String staffId) {
+    for (final c in todayCustomers) {
+      if (c.status != QueueStatus.active) continue;
+      for (final s in c.effectiveServiceSelections) {
+        if (s.status == QueueStatus.active && s.assignedStaffId == staffId) {
+          return s;
+        }
       }
     }
     return null;

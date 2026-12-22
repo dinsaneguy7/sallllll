@@ -210,6 +210,14 @@ class OwnerDashboardScreen extends StatelessWidget {
                       final isPresent = business != null &&
                           QueueEngine.isStaffPresent(staff, now, business);
                       final activeCust = snapshot.activeForStaff(staff.id);
+                      final activeSel =
+                          snapshot.activeSelectionForStaff(staff.id);
+                      final activeServiceName = activeSel == null
+                          ? null
+                          : controller.serviceNodes
+                              .where((n) => n.id == activeSel.serviceNodeId)
+                              .firstOrNull
+                              ?.name;
                       final activeEst = activeCust != null
                           ? snapshot.estimates[activeCust.id]
                           : null;
@@ -218,6 +226,7 @@ class OwnerDashboardScreen extends StatelessWidget {
                         isOwner: controller.isOwnerStaff(staff.id),
                         isPresent: isPresent,
                         activeCustomer: activeCust,
+                        activeServiceName: activeServiceName,
                         isRunningLate: activeEst?.isRunningLate ?? false,
                         togglesUnlocked: controller.isLoggedIn,
                         onAttendanceChanged: (status) async {
@@ -368,32 +377,6 @@ class _QueueListPanel extends StatelessWidget {
               itemBuilder: (context, index) {
                 final c = activeAndWaiting[index];
                 final est = snapshot.estimates[c.id];
-                final selections = c.effectiveServiceSelections;
-                final serviceLines = <String>[
-                  for (var i = 0; i < selections.length; i++)
-                    () {
-                      final sel = selections[i];
-                      final path = ServiceTreeService.fullPath(
-                        controller.serviceNodes,
-                        sel.serviceNodeId,
-                      );
-                      final selEst = (est != null &&
-                              i < est.selectionEstimates.length)
-                          ? est.selectionEstimates[i]
-                          : null;
-                      final stId = c.status == QueueStatus.active
-                          ? (sel.assignedStaffId ?? c.assignedStaffId)
-                          : (selEst?.staffId ?? sel.preferredStaffId);
-                      final stName =
-                          stId != null ? staffById[stId]?.name : null;
-                      return stName == null ? path : '$path • $stName';
-                    }(),
-                ];
-                final assignedName = c.status == QueueStatus.active
-                    ? (staffById[c.assignedStaffId]?.name ?? 'Unassigned')
-                    : (est?.staffId != null
-                        ? staffById[est!.staffId]?.name
-                        : null);
                 final etaLabel =
                     est == null || est.status == QueueEtaStatus.noEligibleStaff
                         ? '—'
@@ -402,16 +385,24 @@ class _QueueListPanel extends StatelessWidget {
                 return _QueueRowCard(
                   customer: c,
                   estimate: est,
-                  serviceLines: serviceLines,
-                  staffName: assignedName,
+                  controller: controller,
+                  snapshot: snapshot,
+                  staffById: staffById,
                   etaLabel: etaLabel,
-                  onStart: () => _runAction(
+                  onStartService: (svcIndex, staffId) => _runAction(
                     context,
-                    () => controller.startCustomer(customerId: c.id),
+                    () => controller.startServiceSelection(
+                      customerId: c.id,
+                      serviceIndex: svcIndex,
+                      staffId: staffId,
+                    ),
                   ),
-                  onDone: () => _runAction(
+                  onDoneService: (svcIndex) => _runAction(
                     context,
-                    () => controller.completeCustomer(customerId: c.id),
+                    () => controller.completeServiceSelection(
+                      customerId: c.id,
+                      serviceIndex: svcIndex,
+                    ),
                   ),
                   onLeft: () => _runAction(
                     context,
@@ -481,35 +472,104 @@ class _QueueRowCard extends StatelessWidget {
   const _QueueRowCard({
     required this.customer,
     required this.estimate,
-    required this.serviceLines,
-    required this.staffName,
+    required this.controller,
+    required this.snapshot,
+    required this.staffById,
     required this.etaLabel,
-    required this.onStart,
-    required this.onDone,
+    required this.onStartService,
+    required this.onDoneService,
     required this.onLeft,
     required this.onChangeService,
   });
 
   final QueueCustomer customer;
   final QueueEstimate? estimate;
-  final List<String> serviceLines;
-  final String? staffName;
+  final AppController controller;
+  final QueueSnapshot snapshot;
+  final Map<String, Staff> staffById;
   final String etaLabel;
-  final VoidCallback onStart;
-  final VoidCallback onDone;
+  final void Function(int serviceIndex, String staffId) onStartService;
+  final ValueChanged<int> onDoneService;
   final VoidCallback onLeft;
   final VoidCallback onChangeService;
+
+  Future<void> _pickStaffAndStart(
+    BuildContext context,
+    int serviceIndex,
+    QueueServiceSelection sel,
+    String serviceName,
+    List<Staff> freeEligible,
+    String? defaultStaffId,
+  ) async {
+    if (freeEligible.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No eligible free staff available right now.'),
+        ),
+      );
+      return;
+    }
+    if (freeEligible.length == 1) {
+      onStartService(serviceIndex, freeEligible.first.id);
+      return;
+    }
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Start $serviceName with…'),
+        children: [
+          for (final s in freeEligible)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, s.id),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.person_outline_rounded,
+                    size: 18,
+                    color: Color(0xFF0F766E),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${s.name}${s.id == defaultStaffId ? ' (Preferred)' : ''}',
+                      style: TextStyle(
+                        fontWeight: s.id == defaultStaffId
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    'Free',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF059669),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null) {
+      onStartService(serviceIndex, chosen);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final badgeText = estimate?.statusBadge ??
         (customer.status == QueueStatus.active ? 'Serving' : 'Waiting');
     final isLate = estimate?.isRunningLate ?? false;
-    final canStart = estimate?.canStart ?? false;
+    final selections = customer.effectiveServiceSelections;
+    final now = DateTime.now();
 
     final (badgeBg, badgeFg) = switch (badgeText) {
       'Ready now' => (const Color(0xFFE6F4EE), const Color(0xFF067647)),
       'Serving' => (const Color(0xFFE6F0FB), const Color(0xFF175CD3)),
+      'Between services' => (const Color(0xFFFEF3E2), const Color(0xFFB54708)),
       'Running late' => (const Color(0xFFFDECEC), const Color(0xFFB42318)),
       'No eligible staff' => (const Color(0xFFFEF3E2), const Color(0xFFB54708)),
       _ => (const Color(0xFFF2F4F3), const Color(0xFF475550)),
@@ -565,16 +625,154 @@ class _QueueRowCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          for (final line in serviceLines)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Text(
-                line,
-                style: const TextStyle(fontSize: 12.5, color: Color(0xFF52605A)),
-              ),
-            ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
+          // Per-service tracking rows (individual Start / Done / Staff display)
+          for (var i = 0; i < selections.length; i++) ...[
+            Builder(builder: (_) {
+              final sel = selections[i];
+              final selEst = (estimate != null &&
+                      i < estimate!.selectionEstimates.length)
+                  ? estimate!.selectionEstimates[i]
+                  : null;
+              final node = controller.serviceNodes
+                  .where((n) => n.id == sel.serviceNodeId)
+                  .firstOrNull;
+              final path = ServiceTreeService.fullPath(
+                controller.serviceNodes,
+                sel.serviceNodeId,
+              );
+              final serviceName = node?.name ?? path;
+              final eligiblePresent = QueueEngine.eligiblePresentStaffForLeaf(
+                business: controller.business,
+                staffList: controller.staffList,
+                allNodes: controller.serviceNodes,
+                allPermissions: controller.permissions,
+                leafNodeId: sel.serviceNodeId,
+                now: now,
+              );
+              final freeEligible = eligiblePresent
+                  .where((s) => !snapshot.busyStaffIds.contains(s.id))
+                  .toList();
+              final defaultStaffId =
+                  sel.preferredStaffId ?? selEst?.staffId;
+              final displayStaffId = sel.status == QueueStatus.waiting
+                  ? (selEst?.staffId ?? sel.preferredStaffId)
+                  : (sel.assignedStaffId ?? customer.assignedStaffId);
+              final displayStaffName = displayStaffId != null
+                  ? staffById[displayStaffId]?.name
+                  : null;
+
+              final (stBg, stFg, stLabel) = switch (sel.status) {
+                QueueStatus.done => (
+                    const Color(0xFFE6F4EE),
+                    const Color(0xFF067647),
+                    'Done${displayStaffName != null ? ' • $displayStaffName' : ''}',
+                  ),
+                QueueStatus.active => (
+                    const Color(0xFFE6F0FB),
+                    const Color(0xFF175CD3),
+                    'Serving${displayStaffName != null ? ' • $displayStaffName' : ''}',
+                  ),
+                _ => (
+                    const Color(0xFFF2F4F3),
+                    const Color(0xFF475550),
+                    displayStaffName != null
+                        ? 'Next: $displayStaffName'
+                        : 'Waiting',
+                  ),
+              };
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8E5)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            path,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF1F2937),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: stBg,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              stLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: stFg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (sel.status == QueueStatus.waiting)
+                      FilledButton.tonal(
+                        onPressed: freeEligible.isEmpty
+                            ? null
+                            : () => _pickStaffAndStart(
+                                  context,
+                                  i,
+                                  sel,
+                                  serviceName,
+                                  freeEligible,
+                                  defaultStaffId,
+                                ),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                        ),
+                        child: const Text('Start'),
+                      )
+                    else if (sel.status == QueueStatus.active)
+                      FilledButton(
+                        onPressed: () => onDoneService(i),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                        ),
+                        child: const Text('Done'),
+                      )
+                    else
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        size: 20,
+                        color: Color(0xFF067647),
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ],
+          const SizedBox(height: 2),
           Wrap(
             spacing: 10,
             runSpacing: 4,
@@ -589,25 +787,17 @@ class _QueueRowCard extends StatelessWidget {
                   ),
                 ),
               Text(
-                'Staff: ${staffName ?? 'Unassigned'}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF52605A)),
-              ),
-              Text(
                 '${customer.status == QueueStatus.active ? 'Est. done' : 'ETA'}: $etaLabel',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF52605A)),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (customer.status == QueueStatus.waiting) ...[
-                FilledButton.tonal(
-                  onPressed: canStart ? onStart : null,
-                  child: const Text('Start'),
-                ),
+          if (customer.status == QueueStatus.waiting) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
                 OutlinedButton.icon(
                   onPressed: onChangeService,
                   icon: const Icon(Icons.edit_outlined, size: 16),
@@ -617,18 +807,9 @@ class _QueueRowCard extends StatelessWidget {
                   onPressed: onLeft,
                   child: const Text('Left'),
                 ),
-              ] else if (customer.status == QueueStatus.active) ...[
-                FilledButton(
-                  onPressed: onDone,
-                  child: const Text('Done'),
-                ),
-                TextButton(
-                  onPressed: onLeft,
-                  child: const Text('Left'),
-                ),
               ],
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -641,6 +822,7 @@ class _StaffStatusCard extends StatelessWidget {
     required this.isOwner,
     required this.isPresent,
     required this.activeCustomer,
+    this.activeServiceName,
     required this.isRunningLate,
     required this.togglesUnlocked,
     required this.onAttendanceChanged,
@@ -650,6 +832,7 @@ class _StaffStatusCard extends StatelessWidget {
   final bool isOwner;
   final bool isPresent;
   final QueueCustomer? activeCustomer;
+  final String? activeServiceName;
   final bool isRunningLate;
   final bool togglesUnlocked;
   final ValueChanged<String> onAttendanceChanged;
@@ -679,7 +862,9 @@ class _StaffStatusCard extends StatelessWidget {
                     const Color(0xFFEFF6FF),
                     const Color(0xFF93C5FD),
                     const Color(0xFF2563EB),
-                    'Busy • ${activeCustomer!.tokenCode}',
+                    activeServiceName != null
+                        ? '${activeCustomer!.tokenCode} • $activeServiceName'
+                        : 'Busy • ${activeCustomer!.tokenCode}',
                   )
                 : (
                     const Color(0xFFECFDF5),

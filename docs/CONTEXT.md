@@ -1,6 +1,6 @@
 # KioskKhata — Project Context & Domain Spec (`CONTEXT.md`)
 
-> **Schema Version:** `v1.3` | **Last Updated:** 2026-12-22
+> **Schema Version:** `v1.4` | **Last Updated:** 2026-12-22
 
 ## 1. Overview
 **KioskKhata** is an on-site, **100% offline** walk-in queue and staff management system for service businesses such as salons, grooming shops, and clinics. Everything runs locally on a single shop device with no cloud server or internet requirement.
@@ -75,7 +75,7 @@ Supported assignment cases: all services, one service, multiple whole services, 
 5. Receives **queue token** (e.g., `T-004`) + per-service staff summary + expected turn.
 6. Waits for their turn.
 7. While `waiting`, may tap **Edit** to update name, **add/remove services**, or **switch preferred staff per service** (triggers immediate ETA recalculation).
-8. Shop side records `Start`, `Complete (Done)`, and `Left` (customer does not operate these).
+8. Shop side records individual service `Start` (choosing which free eligible staff serves it), individual `Done`, and `Left` (**only while `waiting`** — once started, a customer cannot be marked `Left`). When all services on a ticket are `Done`, the ticket auto-completes.
 
 ## 8. Queue & Estimate Rules
 - **Present staff:** `attendance == 'in'` AND today is not a weekly off-day AND `shift_start <= now < shift_end` (blank shift defaults to business hours). Break, leave, off-shift, or absent staff are never assigned.
@@ -100,7 +100,7 @@ Quick to read on a phone. **No charts, no revenue, no reports.**
 - **Waiting queue:** Next customer prominent, next few below, toggle for full queue. Each row shows token, name, full service path, preferred staff (if any), queue position, expected turn (relative + clock), and status.
 - **Controls:** Owner mode unlocks staff attendance toggles (`in`, `break`, `leave`) and Setup Hub (PIN-gated). When not signed in as Owner, direct dashboard staff toggles are locked; staff update their own status via `Staff Login` (`v1.2`). `New Customer` opens the Customer Kiosk (`SC-010`).
 
-## 10. Deferred / Out of Scope (v1.3)
+## 10. Deferred / Out of Scope (v1.4)
 The following are intentionally **not** designed yet and must not be added to v1.0 schema/UI until explicitly requested:
 - Staff payments, salaries, and commission rules
 - Customer billing, discounts, taxes, and receipts

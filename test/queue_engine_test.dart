@@ -323,8 +323,14 @@ void main() {
       throwsA(isA<StaffException>()),
     );
 
-    // Start c1 (active on Ravi for 20+30=50 min min-duration).
+    // Start c1's first service (Haircut, 20 min) on Ravi.
     await controller.startCustomer(customerId: c1.id, now: monday10am);
+
+    // Requirement 2: Active (started) customer cannot leave.
+    await expectLater(
+      () => controller.markCustomerLeft(customerId: c1.id, now: monday10am),
+      throwsA(isA<QueueException>()),
+    );
 
     final previews = QueueEngine.staffQueuePreviewsForLeaf(
       business: controller.business,
@@ -338,11 +344,47 @@ void main() {
     final raviPreview = previews.firstWhere((p) => p.staff.id == ravi.id);
     final sitaPreview = previews.firstWhere((p) => p.staff.id == sita.id);
     expect(raviPreview.isBusy, isTrue);
-    expect(raviPreview.minWaitMin, 40);
+    expect(raviPreview.minWaitMin, 10);
     expect(raviPreview.projectedQueueNumber, 2);
     expect(sitaPreview.isBusy, isFalse);
     expect(sitaPreview.minWaitMin, 0);
     expect(sitaPreview.projectedQueueNumber, 1);
+
+    // Requirement 3: Sita can start c1's second service (Facial) while Ravi serves Haircut.
+    await controller.startServiceSelection(
+      customerId: c1.id,
+      serviceIndex: 1,
+      staffId: sita.id,
+      now: monday10am.add(const Duration(minutes: 10)),
+    );
+    final midSnap =
+        controller.queueSnapshot(monday10am.add(const Duration(minutes: 10)));
+    expect(midSnap.busyStaffIds, containsAll([ravi.id, sita.id]));
+    expect(midSnap.activeSelectionForStaff(ravi.id)?.serviceNodeId, cut.id);
+    expect(midSnap.activeSelectionForStaff(sita.id)?.serviceNodeId, facial.id);
+
+    // Completing Service 0 leaves c1 active until Service 1 is also Done.
+    final afterFirstDone = await controller.completeServiceSelection(
+      customerId: c1.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 20)),
+    );
+    expect(afterFirstDone.status, QueueStatus.active);
+    expect(
+      afterFirstDone.effectiveServiceSelections[0].status,
+      QueueStatus.done,
+    );
+    expect(
+      afterFirstDone.effectiveServiceSelections[1].status,
+      QueueStatus.active,
+    );
+
+    final afterSecondDone = await controller.completeServiceSelection(
+      customerId: c1.id,
+      serviceIndex: 1,
+      now: monday10am.add(const Duration(minutes: 40)),
+    );
+    expect(afterSecondDone.status, QueueStatus.done);
 
     // Register c2 and test updateCustomer (add/remove/switch staff).
     final c2 = await controller.registerCustomer(
