@@ -1015,9 +1015,9 @@ class _QueueRowCard extends StatelessWidget {
                 DropdownMenuItem(
                   value: n.id,
                   child: Text(
-                    ServiceTreeService.breadcrumbPath(
-                      n.id,
+                    ServiceTreeService.fullPath(
                       controller.serviceNodes,
+                      n.id,
                     ),
                   ),
                 ),
