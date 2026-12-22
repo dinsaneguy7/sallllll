@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/db/app_database.dart';
+import '../../core/security/pin_hasher.dart';
 import '../models/models.dart';
 import 'auth_service.dart';
 import 'business_service.dart';
@@ -462,6 +463,102 @@ class AppController extends ChangeNotifier {
     DateTime? now,
   }) async {
     final updated = await queueEngine.completeCustomer(
+      customerId: customerId,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> undoServiceStart({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.undoServiceStart(
+      customerId: customerId,
+      serviceIndex: serviceIndex,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> handoffServiceWithPin({
+    required String customerId,
+    required int serviceIndex,
+    required String newStaffId,
+    required String ownerPin,
+    DateTime? now,
+  }) async {
+    if (business == null) {
+      throw QueueException('Store details must be configured first.');
+    }
+    final trimmedPin = ownerPin.trim();
+    final pinValid = owners.any(
+      (o) => PinHasher.verifyPin(trimmedPin, o.pinSalt, o.pinHash),
+    );
+    if (!pinValid) {
+      throw QueueException('Invalid Owner PIN.');
+    }
+    final updated = await queueEngine.handoffService(
+      customerId: customerId,
+      serviceIndex: serviceIndex,
+      newStaffId: newStaffId,
+      business: business!,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> addServiceToCustomer({
+    required String customerId,
+    required String serviceNodeId,
+    String? preferredStaffId,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.addServiceToCustomer(
+      customerId: customerId,
+      serviceNodeId: serviceNodeId,
+      preferredStaffId: preferredStaffId,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> cancelServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.cancelServiceSelection(
+      customerId: customerId,
+      serviceIndex: serviceIndex,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> holdCustomer({
+    required String customerId,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.holdCustomer(
+      customerId: customerId,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<QueueCustomer> resumeHeldCustomer({
+    required String customerId,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.resumeHeldCustomer(
       customerId: customerId,
       now: now,
     );

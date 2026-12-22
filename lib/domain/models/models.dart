@@ -588,13 +588,14 @@ class DurationRange {
   }
 }
 
-enum QueueStatus { waiting, active, buffering, done, left }
+enum QueueStatus { waiting, active, buffering, onHold, done, left }
 
 extension QueueStatusCodec on QueueStatus {
   String get dbValue => switch (this) {
         QueueStatus.waiting => 'waiting',
         QueueStatus.active => 'active',
         QueueStatus.buffering => 'buffering',
+        QueueStatus.onHold => 'on_hold',
         QueueStatus.done => 'done',
         QueueStatus.left => 'left',
       };
@@ -602,6 +603,7 @@ extension QueueStatusCodec on QueueStatus {
   static QueueStatus fromDb(String? raw) => switch (raw) {
         'active' => QueueStatus.active,
         'buffering' => QueueStatus.buffering,
+        'on_hold' => QueueStatus.onHold,
         'done' => QueueStatus.done,
         'left' => QueueStatus.left,
         _ => QueueStatus.waiting,
@@ -668,11 +670,13 @@ class QueueServiceSelection {
     bool clearAssignedStaff = false,
     QueueStatus? status,
     String? startedAt,
+    bool clearStartedAt = false,
     String? bufferStartedAt,
     bool clearBufferStartedAt = false,
     String? completedAt,
     String? overrideReason,
     String? overrideOriginalStaffId,
+    bool clearOverride = false,
   }) {
     return QueueServiceSelection(
       serviceNodeId: serviceNodeId ?? this.serviceNodeId,
@@ -683,14 +687,16 @@ class QueueServiceSelection {
           ? null
           : (assignedStaffId ?? this.assignedStaffId),
       status: status ?? this.status,
-      startedAt: startedAt ?? this.startedAt,
+      startedAt: clearStartedAt ? null : (startedAt ?? this.startedAt),
       bufferStartedAt: clearBufferStartedAt
           ? null
           : (bufferStartedAt ?? this.bufferStartedAt),
       completedAt: completedAt ?? this.completedAt,
-      overrideReason: overrideReason ?? this.overrideReason,
-      overrideOriginalStaffId:
-          overrideOriginalStaffId ?? this.overrideOriginalStaffId,
+      overrideReason:
+          clearOverride ? null : (overrideReason ?? this.overrideReason),
+      overrideOriginalStaffId: clearOverride
+          ? null
+          : (overrideOriginalStaffId ?? this.overrideOriginalStaffId),
     );
   }
 
@@ -1002,6 +1008,7 @@ class QueueSnapshot {
     required this.busyStaffIds,
     required this.activeCount,
     required this.waitingCount,
+    this.holdCount = 0,
     required this.doneCount,
     required this.leftCount,
     this.nextCustomer,
@@ -1014,6 +1021,7 @@ class QueueSnapshot {
   final Set<String> busyStaffIds;
   final int activeCount;
   final int waitingCount;
+  final int holdCount;
   final int doneCount;
   final int leftCount;
   final QueueCustomer? nextCustomer;
@@ -1025,6 +1033,11 @@ class QueueSnapshot {
 
   List<QueueCustomer> get waitingCustomers => todayCustomers
       .where((c) => c.status == QueueStatus.waiting)
+      .toList()
+    ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+  List<QueueCustomer> get onHoldCustomers => todayCustomers
+      .where((c) => c.status == QueueStatus.onHold)
       .toList()
     ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
 

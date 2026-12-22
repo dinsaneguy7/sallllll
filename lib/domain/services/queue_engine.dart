@@ -240,15 +240,27 @@ class QueueEngine {
     required DateTime now,
   }) {
     final serviceDate = formatServiceDate(now);
+    // UC-30: Carry over active/buffering tickets across midnight while
+    // keeping daily token reset for waiting/done/left (E-009).
     final todayCustomers = customers
-        .where((c) => c.serviceDate == serviceDate)
+        .where(
+          (c) =>
+              c.serviceDate == serviceDate ||
+              (c.serviceDate.compareTo(serviceDate) < 0 &&
+                  (c.status == QueueStatus.active ||
+                      c.status == QueueStatus.buffering)),
+        )
         .toList()
-      ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+      ..sort((a, b) {
+        final dateCmp = a.serviceDate.compareTo(b.serviceDate);
+        return dateCmp != 0 ? dateCmp : a.tokenNumber.compareTo(b.tokenNumber);
+      });
 
     final nodesById = {for (final n in nodes) n.id: n};
 
     var activeCount = 0;
     var waitingCount = 0;
+    var holdCount = 0;
     var doneCount = 0;
     var leftCount = 0;
 
@@ -259,6 +271,8 @@ class QueueEngine {
           activeCount++;
         case QueueStatus.waiting:
           waitingCount++;
+        case QueueStatus.onHold:
+          holdCount++;
         case QueueStatus.done:
           doneCount++;
         case QueueStatus.left:
@@ -602,6 +616,7 @@ class QueueEngine {
       busyStaffIds: busyStaffIds,
       activeCount: activeCount,
       waitingCount: waitingCount,
+      holdCount: holdCount,
       doneCount: doneCount,
       leftCount: leftCount,
       nextCustomer: nextCustomer,
@@ -1200,6 +1215,274 @@ class QueueEngine {
       status: QueueStatus.done,
       completedAt: iso,
       serviceSelections: updatedSelections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// UC-20: Reverts an active (`serving`) service back to `waiting`.
+  /// Reverts the parent customer back to `waiting` if no other service is started/done.
+  Future<QueueCustomer> undoServiceStart({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    );
+    if (serviceIndex < 0 || serviceIndex >= selections.length) {
+      throw QueueException('Invalid service selection.');
+    }
+    final targetSel = selections[serviceIndex];
+    if (targetSel.status != QueueStatus.active) {
+      throw QueueException('Only an actively serving service can be undone.');
+    }
+
+    selections[serviceIndex] = targetSel.copyWith(
+      status: QueueStatus.waiting,
+      clearAssignedStaff: true,
+      clearStartedAt: true,
+      clearBufferStartedAt: true,
+      clearOverride: true,
+    );
+
+    final anyStartedOrDone = selections.any(
+      (s) =>
+          s.status == QueueStatus.active ||
+          s.status == QueueStatus.buffering ||
+          s.status == QueueStatus.done,
+    );
+    final nextActiveStaff = selections
+        .where((s) => s.status == QueueStatus.active)
+        .map((s) => s.assignedStaffId)
+        .firstOrNull;
+
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updated = existing.copyWith(
+      status: anyStartedOrDone ? QueueStatus.active : QueueStatus.waiting,
+      assignedStaffId: nextActiveStaff,
+      clearAssignedStaff: nextActiveStaff == null,
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// UC-21: Transfers an active service mid-way to another eligible free staff member.
+  /// Caller must verify Owner PIN before calling this method.
+  Future<QueueCustomer> handoffService({
+    required String customerId,
+    required int serviceIndex,
+    required String newStaffId,
+    required Business business,
+    DateTime? now,
+  }) async {
+    final clock = now ?? DateTime.now();
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    );
+    if (serviceIndex < 0 || serviceIndex >= selections.length) {
+      throw QueueException('Invalid service selection.');
+    }
+    final targetSel = selections[serviceIndex];
+    if (targetSel.status != QueueStatus.active) {
+      throw QueueException(
+        'Only an actively serving service can be handed off.',
+      );
+    }
+    if (targetSel.assignedStaffId == newStaffId) {
+      throw QueueException('Select a different staff member to hand off to.');
+    }
+
+    final staffList = await _db.getStaff();
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final perms = await _db.getPermissions();
+    final newStaff = staffList.where((s) => s.id == newStaffId).firstOrNull;
+    if (newStaff == null || !isStaffPresent(newStaff, clock, business)) {
+      throw QueueException('Target staff member is not currently present.');
+    }
+    final canDo = isStaffEligibleForLeaf(
+      staff: newStaff,
+      leafNodeId: targetSel.serviceNodeId,
+      allNodes: nodes,
+      allPermissions: perms,
+    );
+    if (!canDo) {
+      throw QueueException('${newStaff.name} cannot perform this service.');
+    }
+
+    final snapshot = computeSnapshot(
+      business: business,
+      staffList: staffList,
+      nodes: nodes,
+      permissions: perms,
+      customers: all,
+      now: clock,
+    );
+    if (snapshot.busyStaffIds.contains(newStaffId)) {
+      final busyWith = snapshot.activeForStaff(newStaffId);
+      throw QueueException(
+        '${newStaff.name} is currently serving ${busyWith?.tokenCode ?? 'another customer'}. Finish or buffer it first.',
+      );
+    }
+
+    final oldStaffId = targetSel.assignedStaffId;
+    final oldStaffName = oldStaffId == null
+        ? 'previous staff'
+        : (staffList.where((s) => s.id == oldStaffId).firstOrNull?.name ??
+            'previous staff');
+
+    selections[serviceIndex] = targetSel.copyWith(
+      assignedStaffId: newStaffId,
+      overrideReason: 'Handoff from $oldStaffName',
+      overrideOriginalStaffId: oldStaffId,
+    );
+
+    final iso = clock.toUtc().toIso8601String();
+    final updated = existing.copyWith(
+      assignedStaffId: newStaffId,
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// UC-24: Appends a waiting service to a waiting or active customer.
+  Future<QueueCustomer> addServiceToCustomer({
+    required String customerId,
+    required String serviceNodeId,
+    String? preferredStaffId,
+    DateTime? now,
+  }) async {
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    if (existing.status != QueueStatus.waiting &&
+        existing.status != QueueStatus.active) {
+      throw QueueException(
+        'Can only add services to waiting or active customers.',
+      );
+    }
+
+    final validated = await _validateSelections([
+      QueueServiceSelection(
+        serviceNodeId: serviceNodeId,
+        preferredStaffId: preferredStaffId,
+      ),
+    ]);
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    )..add(validated.first);
+
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updated = existing.copyWith(
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// UC-25: Removes a waiting service from a waiting or active customer.
+  /// Blocks removing the last remaining service (use Left instead).
+  /// Auto-completes the customer if all remaining services are already Done.
+  Future<QueueCustomer> cancelServiceSelection({
+    required String customerId,
+    required int serviceIndex,
+    DateTime? now,
+  }) async {
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    final selections = List<QueueServiceSelection>.from(
+      existing.effectiveServiceSelections,
+    );
+    if (serviceIndex < 0 || serviceIndex >= selections.length) {
+      throw QueueException('Invalid service selection.');
+    }
+    if (selections[serviceIndex].status != QueueStatus.waiting) {
+      throw QueueException('Only a waiting service can be canceled.');
+    }
+    if (selections.length <= 1) {
+      throw QueueException(
+        'Cannot cancel the only service. Mark the customer as Left instead.',
+      );
+    }
+
+    selections.removeAt(serviceIndex);
+
+    final allDone = selections.every((s) => s.status == QueueStatus.done);
+    final anyActiveOrBuf = selections.any(
+      (s) =>
+          s.status == QueueStatus.active || s.status == QueueStatus.buffering,
+    );
+    final nextStatus = allDone
+        ? QueueStatus.done
+        : (anyActiveOrBuf || selections.any((s) => s.status == QueueStatus.done)
+            ? QueueStatus.active
+            : QueueStatus.waiting);
+    final nextActiveStaff = selections
+        .where((s) => s.status == QueueStatus.active)
+        .map((s) => s.assignedStaffId)
+        .firstOrNull;
+
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updated = existing.copyWith(
+      serviceNodeId: selections.first.serviceNodeId,
+      status: nextStatus,
+      assignedStaffId: nextActiveStaff,
+      clearAssignedStaff: nextActiveStaff == null,
+      completedAt: allDone ? iso : existing.completedAt,
+      serviceSelections: selections,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// UC-26: Moves a waiting customer to `on_hold` (skipped no-show).
+  Future<QueueCustomer> holdCustomer({
+    required String customerId,
+    DateTime? now,
+  }) async {
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    if (existing.status != QueueStatus.waiting) {
+      throw QueueException('Only a waiting customer can be put on hold.');
+    }
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updated = existing.copyWith(
+      status: QueueStatus.onHold,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// UC-26: Returns an `on_hold` customer back to `waiting`.
+  Future<QueueCustomer> resumeHeldCustomer({
+    required String customerId,
+    DateTime? now,
+  }) async {
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    if (existing.status != QueueStatus.onHold) {
+      throw QueueException('Only an on-hold customer can be resumed.');
+    }
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updated = existing.copyWith(
+      status: QueueStatus.waiting,
       updatedAt: iso,
     );
     await _db.saveQueueCustomer(updated);

@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 3 in progress (`SC-014`, `v1.5`)** — Buffer state (`buffering`/`Buffer`/`Resume`), hands-on concurrency locks, editable pre-added staff-override reasons, and `bufferMin` on fixed services implemented. **1 open (patched, awaiting CI/manual check):** `E-016`.
+- **Phase:** **Phase 3 `SC-015` (`v1.6`) implemented — awaiting CI verification.** Includes `v1.5` live 15s buffer timer + `Buffer ready` alert banner + `mounted` lint fix, plus `UC-20` (Undo Start), `UC-21` (PIN handoff), `UC-24`/`UC-25` (`+ Add Service`/Cancel waiting), `UC-26` (Hold/Resume no-show), and `UC-30` (overnight active carry-over). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
-- **Schema Version:** `v1.5` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; `Business.override_reasons_json` + `QueueServiceSelection` `status`/`buffer_started_at`/`override_reason`/`override_original_staff_id` with backwards-compatible hydration).
+- **Schema Version:** `v1.6` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds `QueueStatus.onHold` (`'on_hold'`) on top of `v1.5` `override_reasons_json`, `buffer_started_at`, `override_reason`, `override_original_staff_id`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md).
 - **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, face scan/camera.
-- **Errors Status:** **1 open (patched, awaiting CI/manual check):** `E-016` (`FIX-004` + `FIX-005` / `SC-014`) in [ERRORS_REMAINING.md](ERRORS_REMAINING.md).
-- **Next Step:** Verify `SC-014` (`v1.5`) green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then confirm & close `E-016`.
+- **Errors Status:** **0 open bugs.** `E-016` (`FIX-004` + `FIX-005` / `SC-014`) verified & closed in [ERRORS_FIXED.md](ERRORS_FIXED.md).
+- **Next Step:** Verify `SC-015` (`v1.6`) green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then run manual walk-through of buffer alert + `UC-20`–`UC-30`.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -44,9 +44,9 @@
 ## Session Memory (Rolling, max 5 bullets)
 - `2026-12-20`: Closed `E-002`, `E-004`, `E-005`, `E-007b`, `E-009`–`E-012` in `ERRORS_FIXED.md`.
 - `2026-12-21`: Wired & pushed Owner Dashboard `New Customer` shortcut (`SC-010`, `58e14e1`).
-- `2026-12-21`: Added Netlify free Deploy Preview (`--alias=latest`) + idempotent GitHub Release upload (`1021dcb`). CI run `50860306150` passed green (`5m22s`) → live preview: `https://latest--merry-monstera-aee433.netlify.app`.
-- `2026-12-21`: User confirmed `E-014` & `E-015` fixed (`f029a40`); closed to `ERRORS_FIXED.md` (`FIX-003`). **0 open bugs.**
-- `2026-12-22`: Implemented **Phase 3 Customer Multi-Service & Edit Flow (`v1.3` / `SC-012`)** with per-service staff picker, live wait/queue-# preview, Edit Booking mode, Dashboard `Edit` button, backwards-compatible `service_selections_json`, and unit tests.
+- `2026-12-22`: Implemented **`SC-013` (`v1.4`)** & **`SC-014` (`v1.5`)** — expanded kiosk tree, blocked `Left` after start, per-service `Start`/`Buffer`/`Resume`/`Done`, hands-on concurrency locks, editable override reasons, `bufferMin` on fixed services.
+- `2026-12-22`: Verified **`SC-014` (`f695f73`)** green in CI `50941798372` (30 tests passed, 21 analyze infos) + Netlify preview; closed **`E-016`** to `ERRORS_FIXED.md` (**0 open bugs**).
+- `2026-12-22`: Implemented **`SC-015` (`v1.6`)** — live 15s buffer timer & `Buffer ready` alert banner, `service_node_form_screen.dart` async `BuildContext` fix, `UC-20` Undo Start, `UC-21` PIN handoff, `UC-24`/`UC-25` Add/Cancel service, `UC-26` Hold/Resume, `UC-30` overnight active carry-over, and unit tests.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text

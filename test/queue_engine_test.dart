@@ -604,4 +604,145 @@ void main() {
     );
     expect(finished.status, QueueStatus.done);
   });
+
+  test(
+      'v1.6: undo start, PIN handoff, add/cancel service, hold/resume & overnight carry-over',
+      () async {
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Haircut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 300,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+    final shave = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Shave',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 150,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 15,
+    );
+    final ravi = await controller.saveStaff(
+      name: 'Ravi',
+      phone: '9800000101',
+      providesAll: true,
+    );
+    final sita = await controller.saveStaff(
+      name: 'Sita',
+      phone: '9800000102',
+      providesAll: true,
+    );
+
+    final custA = await controller.registerCustomer(
+      name: 'Asha',
+      serviceSelections: [QueueServiceSelection(serviceNodeId: cut.id)],
+      now: monday10am,
+    );
+    final custB = await controller.registerCustomer(
+      name: 'Bina',
+      serviceSelections: [QueueServiceSelection(serviceNodeId: cut.id)],
+      now: monday10am.add(const Duration(minutes: 1)),
+    );
+
+    // UC-26: Hold & Resume waiting customer
+    final held = await controller.holdCustomer(
+      customerId: custB.id,
+      now: monday10am.add(const Duration(minutes: 2)),
+    );
+    expect(held.status, QueueStatus.onHold);
+    final heldSnap =
+        controller.queueSnapshot(monday10am.add(const Duration(minutes: 2)));
+    expect(heldSnap.holdCount, 1);
+    expect(heldSnap.waitingCount, 1);
+    final resumedB = await controller.resumeHeldCustomer(
+      customerId: custB.id,
+      now: monday10am.add(const Duration(minutes: 3)),
+    );
+    expect(resumedB.status, QueueStatus.waiting);
+
+    // UC-20: Start then Undo Start reverts service & customer back to waiting
+    await controller.startServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      staffId: ravi.id,
+      now: monday10am.add(const Duration(minutes: 4)),
+    );
+    final undone = await controller.undoServiceStart(
+      customerId: custA.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 5)),
+    );
+    expect(undone.status, QueueStatus.waiting);
+    expect(undone.effectiveServiceSelections.first.status, QueueStatus.waiting);
+    expect(undone.effectiveServiceSelections.first.assignedStaffId, isNull);
+
+    // UC-21: Re-start with Ravi, reject wrong PIN handoff, allow valid PIN handoff to Sita
+    await controller.startServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      staffId: ravi.id,
+      now: monday10am.add(const Duration(minutes: 6)),
+    );
+    await expectLater(
+      () => controller.handoffServiceWithPin(
+        customerId: custA.id,
+        serviceIndex: 0,
+        newStaffId: sita.id,
+        ownerPin: '9999',
+        now: monday10am.add(const Duration(minutes: 7)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+    final handedOff = await controller.handoffServiceWithPin(
+      customerId: custA.id,
+      serviceIndex: 0,
+      newStaffId: sita.id,
+      ownerPin: '1234',
+      now: monday10am.add(const Duration(minutes: 7)),
+    );
+    expect(
+      handedOff.effectiveServiceSelections.first.assignedStaffId,
+      sita.id,
+    );
+    expect(
+      handedOff.effectiveServiceSelections.first.overrideReason,
+      'Handoff from Ravi',
+    );
+
+    // UC-30: Overnight midnight carry-over keeps active custA, resets waiting custB
+    final nextDay = DateTime(2026, 12, 22, 0, 15);
+    final nextDaySnap = controller.queueSnapshot(nextDay);
+    expect(
+      nextDaySnap.activeCustomers.any((c) => c.id == custA.id),
+      isTrue,
+    );
+    expect(
+      nextDaySnap.waitingCustomers.any((c) => c.id == custB.id),
+      isFalse,
+    );
+
+    // UC-24 & UC-25: Add Shave while active, complete Haircut, then cancel Shave -> auto-Done
+    final withShave = await controller.addServiceToCustomer(
+      customerId: custA.id,
+      serviceNodeId: shave.id,
+      now: monday10am.add(const Duration(minutes: 8)),
+    );
+    expect(withShave.effectiveServiceSelections.length, 2);
+    await controller.completeServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 15)),
+    );
+    final afterCancel = await controller.cancelServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 1,
+      now: monday10am.add(const Duration(minutes: 16)),
+    );
+    expect(afterCancel.effectiveServiceSelections.length, 1);
+    expect(afterCancel.status, QueueStatus.done);
+  });
 }

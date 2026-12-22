@@ -127,6 +127,7 @@ class _ServiceNodeFormScreenState extends State<ServiceNodeFormScreen> {
       _loadingImage = true;
       _error = null;
     });
+    final cacheService = AppScope.read(context).imageCacheService;
     try {
       final picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
@@ -136,7 +137,6 @@ class _ServiceNodeFormScreenState extends State<ServiceNodeFormScreen> {
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
-      final cacheService = AppScope.read(context).imageCacheService;
       final result = cacheService.encodeUploadBytes(
         bytes,
         fileName: picked.name,

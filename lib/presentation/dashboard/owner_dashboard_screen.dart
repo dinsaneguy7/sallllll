@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app.dart';
@@ -16,8 +18,39 @@ import '../staff/staff_login_screen.dart';
 /// - Prominent "New Customer" shortcut + "Staff Login" button
 /// - Setup Hub remains gated behind Owner PIN
 /// - 2-column color-coded Staff Status grid (direct toggles locked unless Owner is logged in)
-class OwnerDashboardScreen extends StatelessWidget {
+class OwnerDashboardScreen extends StatefulWidget {
   const OwnerDashboardScreen({super.key});
+
+  @override
+  State<OwnerDashboardScreen> createState() => _OwnerDashboardScreenState();
+}
+
+class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
+  Timer? _clockTimer;
+  AppController? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    // Live auto-refresh every 15s so buffer countdowns & "Buffer ready" alert update automatically.
+    _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) {
+        _controller?.tickClock();
+      }
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller = AppScope.read(context);
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -349,12 +382,72 @@ class _QueueListPanel extends StatelessWidget {
                   children: [
                     _CountPill(label: 'Active', count: snapshot.activeCount),
                     _CountPill(label: 'Waiting', count: snapshot.waitingCount),
+                    if (snapshot.holdCount > 0)
+                      _CountPill(label: 'Hold', count: snapshot.holdCount),
                     _CountPill(label: 'Done', count: snapshot.doneCount),
                     _CountPill(label: 'Left', count: snapshot.leftCount),
                   ],
                 ),
               ],
             ),
+          ),
+          // v1.5: Prominent live alert banner when any buffered service hits 0m left.
+          Builder(
+            builder: (context) {
+              final nowMs = DateTime.now().millisecondsSinceEpoch;
+              final readyAlerts = <String>[];
+              for (final c in snapshot.activeCustomers) {
+                for (final sel in c.effectiveServiceSelections) {
+                  if (sel.status != QueueStatus.buffering) continue;
+                  final node = controller.serviceNodes
+                      .where((n) => n.id == sel.serviceNodeId)
+                      .firstOrNull;
+                  if (node == null || node.bufferMin <= 0) continue;
+                  final bStart = sel.bufferStartedAt != null
+                      ? DateTime.tryParse(sel.bufferStartedAt!)
+                      : null;
+                  if (bStart == null) continue;
+                  final endMs =
+                      bStart.millisecondsSinceEpoch + node.bufferMin * 60000;
+                  if (endMs <= nowMs) {
+                    readyAlerts.add(
+                      '${c.tokenCode} ${c.name} — ${node.name}',
+                    );
+                  }
+                }
+              }
+              if (readyAlerts.isEmpty) return const SizedBox.shrink();
+              return Container(
+                margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3E2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFF59E0B)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.notifications_active_rounded,
+                      color: Color(0xFFB54708),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Buffer ready: ${readyAlerts.join(' • ')}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           if (activeAndWaiting.isEmpty)
             const Padding(
@@ -431,6 +524,42 @@ class _QueueListPanel extends StatelessWidget {
                       serviceIndex: svcIndex,
                     ),
                   ),
+                  onUndoService: (svcIndex) => _runAction(
+                    context,
+                    () => controller.undoServiceStart(
+                      customerId: c.id,
+                      serviceIndex: svcIndex,
+                    ),
+                  ),
+                  onHandoffService: (svcIndex, newStaffId, ownerPin) =>
+                      _runAction(
+                    context,
+                    () => controller.handoffServiceWithPin(
+                      customerId: c.id,
+                      serviceIndex: svcIndex,
+                      newStaffId: newStaffId,
+                      ownerPin: ownerPin,
+                    ),
+                  ),
+                  onAddService: (serviceNodeId, preferredStaffId) => _runAction(
+                    context,
+                    () => controller.addServiceToCustomer(
+                      customerId: c.id,
+                      serviceNodeId: serviceNodeId,
+                      preferredStaffId: preferredStaffId,
+                    ),
+                  ),
+                  onCancelService: (svcIndex) => _runAction(
+                    context,
+                    () => controller.cancelServiceSelection(
+                      customerId: c.id,
+                      serviceIndex: svcIndex,
+                    ),
+                  ),
+                  onHold: () => _runAction(
+                    context,
+                    () => controller.holdCustomer(customerId: c.id),
+                  ),
                   onLeft: () => _runAction(
                     context,
                     () => controller.markCustomerLeft(customerId: c.id),
@@ -448,6 +577,66 @@ class _QueueListPanel extends StatelessWidget {
                 );
               },
             ),
+          if (snapshot.onHoldCustomers.isNotEmpty) ...[
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Text(
+                'On Hold',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF6D28D9),
+                ),
+              ),
+            ),
+            for (final hc in snapshot.onHoldCustomers)
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5F3FF),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFDDD6FE)),
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      hc.tokenCode,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF5B21B6),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        hc.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: () => _runAction(
+                        context,
+                        () => controller.resumeHeldCustomer(customerId: hc.id),
+                      ),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      child: const Text('Resume'),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      onPressed: () => _runAction(
+                        context,
+                        () => controller.markCustomerLeft(customerId: hc.id),
+                      ),
+                      child: const Text('Left'),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
     );
@@ -507,6 +696,11 @@ class _QueueRowCard extends StatelessWidget {
     required this.onBufferService,
     required this.onResumeService,
     required this.onDoneService,
+    required this.onUndoService,
+    required this.onHandoffService,
+    required this.onAddService,
+    required this.onCancelService,
+    required this.onHold,
     required this.onLeft,
     required this.onChangeService,
   });
@@ -522,6 +716,13 @@ class _QueueRowCard extends StatelessWidget {
   final ValueChanged<int> onBufferService;
   final ValueChanged<int> onResumeService;
   final ValueChanged<int> onDoneService;
+  final ValueChanged<int> onUndoService;
+  final void Function(int serviceIndex, String newStaffId, String ownerPin)
+      onHandoffService;
+  final void Function(String serviceNodeId, String? preferredStaffId)
+      onAddService;
+  final ValueChanged<int> onCancelService;
+  final VoidCallback onHold;
   final VoidCallback onLeft;
   final VoidCallback onChangeService;
 
@@ -711,6 +912,136 @@ class _QueueRowCard extends StatelessWidget {
     }
 
     onStartService(serviceIndex, chosen, overrideReason);
+  }
+
+  Future<void> _showHandoffDialog(
+    BuildContext context, {
+    required int serviceIndex,
+    required QueueServiceSelection sel,
+    required String serviceName,
+    required List<Staff> candidateStaff,
+  }) async {
+    final targets = candidateStaff
+        .where(
+          (s) =>
+              s.id != sel.assignedStaffId &&
+              !snapshot.busyStaffIds.contains(s.id),
+        )
+        .toList();
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No other free eligible staff available for handoff.'),
+        ),
+      );
+      return;
+    }
+    var chosenStaffId = targets.first.id;
+    final pinCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Hand off $serviceName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: chosenStaffId,
+                decoration: const InputDecoration(
+                  labelText: 'New Staff Member',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (final s in targets)
+                    DropdownMenuItem(value: s.id, child: Text(s.name)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setDlgState(() => chosenStaffId = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pinCtrl,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Owner PIN (required)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Hand off'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final pin = pinCtrl.text;
+    pinCtrl.dispose();
+    if (confirmed == true && context.mounted) {
+      onHandoffService(serviceIndex, chosenStaffId, pin);
+    }
+  }
+
+  Future<void> _showAddServiceDialog(BuildContext context) async {
+    final leaves = controller.serviceNodes
+        .where((n) => n.isActive && !n.hasChildren)
+        .toList();
+    if (leaves.isEmpty) return;
+    var chosenNodeId = leaves.first.id;
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Add service to ${customer.tokenCode}'),
+          content: DropdownButtonFormField<String>(
+            initialValue: chosenNodeId,
+            decoration: const InputDecoration(
+              labelText: 'Service',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final n in leaves)
+                DropdownMenuItem(
+                  value: n.id,
+                  child: Text(
+                    ServiceTreeService.breadcrumbPath(
+                      n.id,
+                      controller.serviceNodes,
+                    ),
+                  ),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) setDlgState(() => chosenNodeId = v);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, chosenNodeId),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && context.mounted) {
+      onAddService(chosen, null);
+    }
   }
 
   @override
@@ -950,31 +1281,73 @@ class _QueueRowCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         if (sel.status == QueueStatus.waiting)
-                          FilledButton.tonal(
-                            onPressed: candidateStaff.isEmpty
-                                ? null
-                                : () => _pickStaffAndStart(
-                                      context,
-                                      i,
-                                      sel,
-                                      serviceName,
-                                      candidateStaff,
-                                      activeStaffId,
-                                    ),
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                            ),
-                            child: const Text('Start'),
-                          )
-                        else if (sel.status == QueueStatus.active)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (hasBuffer) ...[
+                              if (selections.length > 1)
+                                IconButton(
+                                  tooltip: 'Cancel service',
+                                  onPressed: () => onCancelService(i),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                    color: Color(0xFF9A3412),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              FilledButton.tonal(
+                                onPressed: candidateStaff.isEmpty
+                                    ? null
+                                    : () => _pickStaffAndStart(
+                                          context,
+                                          i,
+                                          sel,
+                                          serviceName,
+                                          candidateStaff,
+                                          activeStaffId,
+                                        ),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                child: const Text('Start'),
+                              ),
+                            ],
+                          )
+                        else if (sel.status == QueueStatus.active)
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              IconButton(
+                                tooltip: 'Undo start',
+                                onPressed: () => onUndoService(i),
+                                icon: const Icon(
+                                  Icons.undo_rounded,
+                                  size: 18,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              IconButton(
+                                tooltip: 'Hand off (PIN)',
+                                onPressed: () => _showHandoffDialog(
+                                  context,
+                                  serviceIndex: i,
+                                  sel: sel,
+                                  serviceName: serviceName,
+                                  candidateStaff: candidateStaff,
+                                ),
+                                icon: const Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 18,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              if (hasBuffer)
                                 OutlinedButton(
                                   onPressed: () => onBufferService(i),
                                   style: OutlinedButton.styleFrom(
@@ -986,8 +1359,6 @@ class _QueueRowCard extends StatelessWidget {
                                   ),
                                   child: const Text('Buffer'),
                                 ),
-                                const SizedBox(width: 6),
-                              ],
                               FilledButton(
                                 onPressed: () => onDoneService(i),
                                 style: FilledButton.styleFrom(
@@ -1074,9 +1445,31 @@ class _QueueRowCard extends StatelessWidget {
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('Edit'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () => _showAddServiceDialog(context),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Service'),
+                ),
+                TextButton(
+                  onPressed: onHold,
+                  child: const Text('Hold'),
+                ),
                 TextButton(
                   onPressed: onLeft,
                   child: const Text('Left'),
+                ),
+              ],
+            ),
+          ] else if (customer.status == QueueStatus.active) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _showAddServiceDialog(context),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Add Service'),
                 ),
               ],
             ),
