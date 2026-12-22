@@ -10,8 +10,8 @@
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md).
 - **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, face scan/camera.
-- **Errors Status:** **0 open bugs** in [ERRORS_REMAINING.md](ERRORS_REMAINING.md) — `E-014` & `E-015` confirmed fixed (`FIX-003`).
-- **Next Step:** Verify `SC-012` green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then choose next Phase 3 polish item.
+- **Errors Status:** **1 open (patched, awaiting CI/manual check):** `E-016` (`FIX-004`) in [ERRORS_REMAINING.md](ERRORS_REMAINING.md).
+- **Next Step:** Verify `E-016` (`FIX-004`) green in GitHub Actions CI + Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then confirm & close `E-016`.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.

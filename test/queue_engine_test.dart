@@ -350,18 +350,17 @@ void main() {
     expect(sitaPreview.minWaitMin, 0);
     expect(sitaPreview.projectedQueueNumber, 1);
 
-    // Requirement 3: Sita can start c1's second service (Facial) while Ravi serves Haircut.
-    await controller.startServiceSelection(
-      customerId: c1.id,
-      serviceIndex: 1,
-      staffId: sita.id,
-      now: monday10am.add(const Duration(minutes: 10)),
+    // E-016: Another staff member (Sita) cannot start c1's second service
+    // while Ravi is already actively serving c1's first service (Haircut).
+    await expectLater(
+      () => controller.startServiceSelection(
+        customerId: c1.id,
+        serviceIndex: 1,
+        staffId: sita.id,
+        now: monday10am.add(const Duration(minutes: 10)),
+      ),
+      throwsA(isA<QueueException>()),
     );
-    final midSnap =
-        controller.queueSnapshot(monday10am.add(const Duration(minutes: 10)));
-    expect(midSnap.busyStaffIds, containsAll([ravi.id, sita.id]));
-    expect(midSnap.activeSelectionForStaff(ravi.id)?.serviceNodeId, cut.id);
-    expect(midSnap.activeSelectionForStaff(sita.id)?.serviceNodeId, facial.id);
 
     // Completing Service 0 leaves c1 active until Service 1 is also Done.
     final afterFirstDone = await controller.completeServiceSelection(
@@ -376,8 +375,21 @@ void main() {
     );
     expect(
       afterFirstDone.effectiveServiceSelections[1].status,
-      QueueStatus.active,
+      QueueStatus.waiting,
     );
+
+    // Same staff (Ravi) can now start Service 1 continuously.
+    await controller.startServiceSelection(
+      customerId: c1.id,
+      serviceIndex: 1,
+      staffId: ravi.id,
+      now: monday10am.add(const Duration(minutes: 20)),
+    );
+    final midSnap =
+        controller.queueSnapshot(monday10am.add(const Duration(minutes: 20)));
+    expect(midSnap.busyStaffIds, contains(ravi.id));
+    expect(midSnap.busyStaffIds, isNot(contains(sita.id)));
+    expect(midSnap.activeSelectionForStaff(ravi.id)?.serviceNodeId, facial.id);
 
     final afterSecondDone = await controller.completeServiceSelection(
       customerId: c1.id,

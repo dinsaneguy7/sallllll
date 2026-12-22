@@ -5,6 +5,8 @@
 > - Phase 1 resolved: `E-001`, `E-003`, `E-006`, `E-007`, `E-008`, `E-013`.
 > - Phase 2 resolved: `E-002`, `E-004`, `E-005`, `E-007b`, `E-009`, `E-010`, `E-011`, `E-012`, `E-014`, `E-015`.
 
-## Open Errors (`v1.2`)
+## Open Errors (`v1.4`)
 
-*None.*
+| ID | Logged | Severity | Area / Files | Issue | Current Status |
+|---|---|---|---|---|---|
+| `E-016` | 2026-12-22 | High | `lib/domain/services/queue_engine.dart`, `lib/presentation/dashboard/owner_dashboard_screen.dart`, `test/queue_engine_test.dart` | In multi-service bookings, a second staff member could start another service on a customer who was already actively being served by someone else. Rule: two staff must never serve the same customer together — only the staff member currently serving should be allowed to start the next service. | **Patched (`FIX-004`) — awaiting CI & manual confirmation.** |

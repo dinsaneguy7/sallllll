@@ -650,9 +650,21 @@ class _QueueRowCard extends StatelessWidget {
                 leafNodeId: sel.serviceNodeId,
                 now: now,
               );
-              final freeEligible = eligiblePresent
-                  .where((s) => !snapshot.busyStaffIds.contains(s.id))
-                  .toList();
+              final activeStaffId = selections
+                  .where(
+                    (s) =>
+                        s.status == QueueStatus.active &&
+                        s.assignedStaffId != null,
+                  )
+                  .map((s) => s.assignedStaffId!)
+                  .firstOrNull;
+              final freeEligible = eligiblePresent.where((s) {
+                if (snapshot.busyStaffIds.contains(s.id)) return false;
+                if (activeStaffId != null && s.id != activeStaffId) {
+                  return false;
+                }
+                return true;
+              }).toList();
               final defaultStaffId =
                   sel.preferredStaffId ?? selEst?.staffId;
               final displayStaffId = sel.status == QueueStatus.waiting

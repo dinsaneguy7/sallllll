@@ -771,8 +771,9 @@ class QueueEngine {
   }
 
   /// Starts one specific service selection for a customer (`v1.4`).
-  /// Allows multi-service tracking per staff; if all services are served by the
-  /// same staff, they can click Start continuously as each previous service completes.
+  /// Enforces E-016: two different staff members cannot serve the same customer
+  /// simultaneously. If another service on this customer is currently active,
+  /// only the staff member already serving may start the next service.
   Future<QueueCustomer> startServiceSelection({
     required String customerId,
     required int serviceIndex,
@@ -817,6 +818,23 @@ class QueueEngine {
     )) {
       throw QueueException(
         'Selected staff member cannot perform this service.',
+      );
+    }
+
+    final activeStaffIds = selections
+        .where(
+          (s) => s.status == QueueStatus.active && s.assignedStaffId != null,
+        )
+        .map((s) => s.assignedStaffId!)
+        .toSet();
+    if (activeStaffIds.isNotEmpty && !activeStaffIds.contains(staffId)) {
+      final activeName = staffList
+              .where((s) => activeStaffIds.contains(s.id))
+              .map((s) => s.name)
+              .firstOrNull ??
+          'another staff member';
+      throw QueueException(
+        'Only $activeName can start another service while serving this customer.',
       );
     }
 
