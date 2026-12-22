@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../domain/services/app_controller.dart';
 import '../presentation/auth/admin_login_screen.dart';

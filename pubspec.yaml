@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.1.0+1
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.13.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -12,6 +12,7 @@ dependencies:
   crypto: ^3.0.3
   http: ^1.2.2
   image_picker: ^1.1.2
+  material_ui: ^1.14.0
   shared_preferences: ^2.3.2
 
 dev_dependencies:
