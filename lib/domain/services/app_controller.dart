@@ -583,6 +583,33 @@ class AppController extends ChangeNotifier {
     return updated;
   }
 
+  Future<QueueCustomer> cancelRemainingServicesWithPin({
+    required String customerId,
+    required String reason,
+    required String ownerPin,
+    DateTime? now,
+  }) async {
+    if (reason.trim().isEmpty) {
+      throw QueueException(
+        'Please provide a reason to cancel remaining services.',
+      );
+    }
+    final trimmedPin = ownerPin.trim();
+    final pinValid = owners.any(
+      (o) => PinHasher.verifyPin(trimmedPin, o.pinSalt, o.pinHash),
+    );
+    if (!pinValid) {
+      throw QueueException('Invalid Owner PIN.');
+    }
+    final updated = await queueEngine.cancelRemainingServices(
+      customerId: customerId,
+      reason: reason,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
   Future<QueueCustomer> holdCustomer({
     required String customerId,
     DateTime? now,

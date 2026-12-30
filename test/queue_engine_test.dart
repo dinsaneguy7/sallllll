@@ -1057,8 +1057,24 @@ void main() {
       staffId: staff.id,
       now: monday10am,
     );
+    await controller.completeServiceSelection(
+      customerId: cust.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 15)),
+    );
+    await controller.startServiceSelection(
+      customerId: cust.id,
+      serviceIndex: 1,
+      staffId: staff.id,
+      now: monday10am.add(const Duration(minutes: 15)),
+    );
+    await controller.completeServiceSelection(
+      customerId: cust.id,
+      serviceIndex: 1,
+      now: monday10am.add(const Duration(minutes: 25)),
+    );
 
-    // Pay & complete once for both services with 10% off via QR
+    // Pay & complete once for both completed services with 10% off via QR
     final paid = await controller.payAndCompleteCustomer(
       customerId: cust.id,
       discountType: DiscountType.percent,
@@ -1186,5 +1202,184 @@ void main() {
     );
     expect(named.name, 'Sita');
     expect(named.hasPhoto, isFalse);
+  });
+
+  test('SC-024: pay only for completed services and cancel remaining services', () async {
+    final db = InMemoryDatabase();
+    final controller = await AppController.initialize(db);
+    await controller.registerOwner(
+      name: 'Owner',
+      phone: '9800000001',
+      address: 'Main',
+      pin: '1234',
+      confirmPin: '1234',
+      servesCustomers: false,
+    );
+    await controller.saveBusiness(
+      name: 'Shop',
+      location: 'Center',
+      phone: '9800000000',
+      openTime: '09:00',
+      closeTime: '20:00',
+      offDays: const [],
+    );
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Haircut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 400,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+    final shave = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Shave',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 200,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 15,
+    );
+    final facial = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Facial',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 500,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 25,
+    );
+    final staff = await controller.saveStaff(
+      name: 'Ravi',
+      phone: '9800000011',
+      providesAll: true,
+    );
+    await controller.goLive(ownerId: controller.owners.first.id, pin: '1234');
+
+    // Customer A: Haircut Done (400), Shave Waiting (200), Facial Waiting (500)
+    final custA = await controller.registerCustomer(
+      name: 'Bikram',
+      serviceSelections: [
+        QueueServiceSelection(serviceNodeId: cut.id, preferredStaffId: staff.id),
+        QueueServiceSelection(serviceNodeId: shave.id, preferredStaffId: staff.id),
+        QueueServiceSelection(serviceNodeId: facial.id, preferredStaffId: staff.id),
+      ],
+      now: monday10am,
+    );
+
+    // Paying with 0 completed services is blocked
+    await expectLater(
+      () => controller.payAndCompleteCustomer(
+        customerId: custA.id,
+        now: monday10am,
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Start & finish only Haircut
+    await controller.startServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      staffId: staff.id,
+      now: monday10am,
+    );
+    await controller.completeServiceSelection(
+      customerId: custA.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 20)),
+    );
+
+    final afterCut = controller.queueCustomers.firstWhere((c) => c.id == custA.id);
+    expect(
+      QueueEngine.computeCustomerSubtotal(
+        customer: afterCut,
+        allNodes: controller.serviceNodes,
+      ),
+      1100,
+    );
+    expect(
+      QueueEngine.computeCustomerSubtotal(
+        customer: afterCut,
+        allNodes: controller.serviceNodes,
+        completedOnly: true,
+      ),
+      400,
+    );
+
+    // Wrong PIN or blank reason is rejected for cancelRemainingServicesWithPin
+    await expectLater(
+      () => controller.cancelRemainingServicesWithPin(
+        customerId: custA.id,
+        reason: '',
+        ownerPin: '1234',
+        now: monday10am.add(const Duration(minutes: 21)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+    await expectLater(
+      () => controller.cancelRemainingServicesWithPin(
+        customerId: custA.id,
+        reason: 'Customer leaving early',
+        ownerPin: '9999',
+        now: monday10am.add(const Duration(minutes: 21)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Valid PIN cancels Shave & Facial, moves to Ready to Pay with only Haircut (400)
+    final canceled = await controller.cancelRemainingServicesWithPin(
+      customerId: custA.id,
+      reason: 'Customer leaving early',
+      ownerPin: '1234',
+      now: monday10am.add(const Duration(minutes: 22)),
+    );
+    expect(canceled.status, QueueStatus.done);
+    expect(canceled.paymentStatus, PaymentStatus.unpaid);
+    expect(canceled.effectiveServiceSelections.length, 1);
+    expect(canceled.actionLogs.last, contains('Canceled 2 remaining service(s)'));
+
+    final paidA = await controller.payAndCompleteCustomer(
+      customerId: custA.id,
+      paymentMethod: PaymentMethod.cash,
+      now: monday10am.add(const Duration(minutes: 23)),
+    );
+    expect(paidA.subtotalAmount, 400);
+    expect(paidA.finalAmount, 400);
+    expect(paidA.paymentStatus, PaymentStatus.paid);
+
+    // Customer B: directly calls payAndCompleteCustomer with 1 done + 1 waiting
+    // -> charges ONLY completed service (400) and excludes waiting service (200)
+    final custB = await controller.registerCustomer(
+      name: 'Nabin',
+      serviceSelections: [
+        QueueServiceSelection(serviceNodeId: cut.id, preferredStaffId: staff.id),
+        QueueServiceSelection(serviceNodeId: shave.id, preferredStaffId: staff.id),
+      ],
+      now: monday10am.add(const Duration(minutes: 30)),
+    );
+    await controller.startServiceSelection(
+      customerId: custB.id,
+      serviceIndex: 0,
+      staffId: staff.id,
+      now: monday10am.add(const Duration(minutes: 30)),
+    );
+    await controller.completeServiceSelection(
+      customerId: custB.id,
+      serviceIndex: 0,
+      now: monday10am.add(const Duration(minutes: 50)),
+    );
+    final paidB = await controller.payAndCompleteCustomer(
+      customerId: custB.id,
+      paymentMethod: PaymentMethod.cash,
+      now: monday10am.add(const Duration(minutes: 51)),
+    );
+    expect(paidB.subtotalAmount, 400);
+    expect(paidB.finalAmount, 400);
+    expect(paidB.effectiveServiceSelections.length, 1);
+    expect(
+      paidB.actionLogs.any((l) => l.contains('Removed 1 remaining service(s) at checkout')),
+      isTrue,
+    );
   });
 }

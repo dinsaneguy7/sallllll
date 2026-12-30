@@ -1225,13 +1225,17 @@ class QueueEngine {
     );
   }
 
-  /// Pure helper: sums effective prices of all selected services for [customer].
+  /// Pure helper: sums effective prices of selected services for [customer].
+  /// When [completedOnly] is `true`, only services with status `done` are
+  /// included (used at checkout so customers pay only for completed services).
   static int computeCustomerSubtotal({
     required QueueCustomer customer,
     required List<ServiceNode> allNodes,
+    bool completedOnly = false,
   }) {
     var total = 0;
     for (final sel in customer.effectiveServiceSelections) {
+      if (completedOnly && sel.status != QueueStatus.done) continue;
       final node =
           allNodes.where((n) => n.id == sel.serviceNodeId).firstOrNull;
       if (node == null) continue;
@@ -1298,9 +1302,9 @@ class QueueEngine {
     }
   }
 
-  /// Marks all remaining services complete and records a single combined
-  /// customer payment (`v1.8`). Supports no discount, fixed off, % off, or
-  /// custom total pricing.
+  /// Records a single combined customer payment for **completed services only**.
+  /// Any remaining uncompleted services are excluded (never billed or marked
+  /// Done) and logged into `actionLogs`. Requires at least one completed service.
   Future<QueueCustomer> payAndCompleteCustomer({
     required String customerId,
     DiscountType discountType = DiscountType.none,
@@ -1327,10 +1331,22 @@ class QueueEngine {
       throw QueueException('This customer has already paid.');
     }
 
+    final allSelections = existing.effectiveServiceSelections;
+    final completedSelections =
+        allSelections.where((s) => s.status == QueueStatus.done).toList();
+    if (completedSelections.isEmpty) {
+      throw QueueException(
+        'No completed services to pay for yet. Complete a service first, or mark the customer as Left.',
+      );
+    }
+    final uncompletedSelections =
+        allSelections.where((s) => s.status != QueueStatus.done).toList();
+
     final nodes = await _db.getServiceNodes(includeInactive: true);
     final subtotal = computeCustomerSubtotal(
       customer: existing,
       allNodes: nodes,
+      completedOnly: true,
     );
     final breakdown = computePricingBreakdown(
       subtotalAmount: subtotal,
@@ -1339,13 +1355,22 @@ class QueueEngine {
     );
 
     final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
-    final updatedSelections = existing.effectiveServiceSelections
-        .map(
-          (s) => s.status == QueueStatus.done
-              ? s
-              : s.copyWith(status: QueueStatus.done, completedAt: iso),
-        )
-        .toList();
+    final nextLogs = List<String>.from(existing.actionLogs);
+    if (uncompletedSelections.isNotEmpty) {
+      final skippedNames = uncompletedSelections
+          .map(
+            (s) =>
+                nodes
+                    .where((n) => n.id == s.serviceNodeId)
+                    .firstOrNull
+                    ?.name ??
+                'Service',
+          )
+          .join(', ');
+      nextLogs.add(
+        'Removed ${uncompletedSelections.length} remaining service(s) at checkout ($skippedNames)',
+      );
+    }
 
     final trimmedNote = paymentNote?.trim();
     final adjPart = switch (breakdown.discountType) {
@@ -1360,12 +1385,14 @@ class QueueEngine {
     final logEntry =
         'Paid ${breakdown.finalAmount} via ${paymentMethod.label}$adjPart'
         '${trimmedNote != null && trimmedNote.isNotEmpty ? ' • $trimmedNote' : ''}';
+    nextLogs.add(logEntry);
 
     final updated = existing.copyWith(
+      serviceNodeId: completedSelections.first.serviceNodeId,
       status: QueueStatus.done,
       clearAssignedStaff: true,
       completedAt: existing.completedAt ?? iso,
-      serviceSelections: updatedSelections,
+      serviceSelections: completedSelections,
       paymentStatus: PaymentStatus.paid,
       subtotalAmount: breakdown.subtotalAmount,
       discountType: breakdown.discountType,
@@ -1376,7 +1403,7 @@ class QueueEngine {
       paymentNote:
           (trimmedNote != null && trimmedNote.isNotEmpty) ? trimmedNote : null,
       paidAt: iso,
-      actionLogs: List<String>.from(existing.actionLogs)..add(logEntry),
+      actionLogs: nextLogs,
       updatedAt: iso,
     );
     await _db.saveQueueCustomer(updated);
@@ -1665,6 +1692,65 @@ class QueueEngine {
       clearAssignedStaff: nextActiveStaff == null,
       completedAt: allDone ? iso : existing.completedAt,
       serviceSelections: selections,
+      actionLogs: nextLogs,
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
+  /// Cancels all remaining (non-`done`) services for a customer who already
+  /// has at least one completed service, moving them directly to `done`
+  /// (unpaid / Ready to Pay) so they are billed only for completed services.
+  /// Caller must verify Owner PIN before calling this method.
+  Future<QueueCustomer> cancelRemainingServices({
+    required String customerId,
+    required String reason,
+    DateTime? now,
+  }) async {
+    final trimmedReason = reason.trim();
+    if (trimmedReason.isEmpty) {
+      throw QueueException(
+        'Please provide a reason to cancel remaining services.',
+      );
+    }
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    final selections = existing.effectiveServiceSelections;
+    final doneSelections =
+        selections.where((s) => s.status == QueueStatus.done).toList();
+    final remainingSelections =
+        selections.where((s) => s.status != QueueStatus.done).toList();
+    if (doneSelections.isEmpty) {
+      throw QueueException(
+        'No completed services yet. Mark the customer as Left instead.',
+      );
+    }
+    if (remainingSelections.isEmpty) {
+      throw QueueException('There are no remaining services to cancel.');
+    }
+
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final canceledNames = remainingSelections
+        .map(
+          (s) =>
+              nodes.where((n) => n.id == s.serviceNodeId).firstOrNull?.name ??
+              'Service',
+        )
+        .join(', ');
+
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final nextLogs = List<String>.from(existing.actionLogs)
+      ..add(
+        'Canceled ${remainingSelections.length} remaining service(s) ($canceledNames): $trimmedReason',
+      );
+    final updated = existing.copyWith(
+      serviceNodeId: doneSelections.first.serviceNodeId,
+      status: QueueStatus.done,
+      clearAssignedStaff: true,
+      completedAt: existing.completedAt ?? iso,
+      serviceSelections: doneSelections,
       actionLogs: nextLogs,
       updatedAt: iso,
     );

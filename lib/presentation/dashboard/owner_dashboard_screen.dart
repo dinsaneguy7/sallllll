@@ -855,6 +855,14 @@ class _QueueListPanel extends StatelessWidget {
                       ownerPin: ownerPin,
                     ),
                   ),
+                  onCancelRemaining: (reason, ownerPin) => _runAction(
+                    context,
+                    () => controller.cancelRemainingServicesWithPin(
+                      customerId: c.id,
+                      reason: reason,
+                      ownerPin: ownerPin,
+                    ),
+                  ),
                   onHold: () => _runAction(
                     context,
                     () => controller.holdCustomer(customerId: c.id),
@@ -893,6 +901,7 @@ class _QueueListPanel extends StatelessWidget {
                 final subtotal = QueueEngine.computeCustomerSubtotal(
                   customer: uc,
                   allNodes: controller.serviceNodes,
+                  completedOnly: true,
                 );
                 final svcCount = uc.effectiveServiceSelections.length;
                 return Container(
@@ -1213,6 +1222,7 @@ class _QueueRowCard extends StatelessWidget {
     required this.onHandoffService,
     required this.onAddService,
     required this.onCancelService,
+    required this.onCancelRemaining,
     required this.onHold,
     required this.onLeft,
     required this.onChangeService,
@@ -1239,6 +1249,7 @@ class _QueueRowCard extends StatelessWidget {
       onAddService;
   final void Function(int serviceIndex, String reason, String ownerPin)
       onCancelService;
+  final void Function(String reason, String ownerPin) onCancelRemaining;
   final VoidCallback onHold;
   final VoidCallback onLeft;
   final VoidCallback onChangeService;
@@ -1504,6 +1515,28 @@ class _QueueRowCard extends StatelessWidget {
     );
     if (result != null && context.mounted) {
       onCancelService(serviceIndex, result.$1, result.$2);
+    }
+  }
+
+  Future<void> _showCancelRemainingDialog(BuildContext context) async {
+    final remainingNames = customer.effectiveServiceSelections
+        .where((s) => s.status != QueueStatus.done)
+        .map(
+          (s) =>
+              controller.serviceNodes
+                  .where((n) => n.id == s.serviceNodeId)
+                  .firstOrNull
+                  ?.name ??
+              'Service',
+        )
+        .toList();
+    if (remainingNames.isEmpty) return;
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => _CancelRemainingDialog(remainingNames: remainingNames),
+    );
+    if (result != null && context.mounted) {
+      onCancelRemaining(result.$1, result.$2);
     }
   }
 
@@ -2056,22 +2089,40 @@ class _QueueRowCard extends StatelessWidget {
             ),
           ] else if (customer.status == QueueStatus.active) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                FilledButton.icon(
-                  onPressed: onPayAndComplete,
-                  icon: const Icon(Icons.payments_outlined, size: 16),
-                  label: const Text('Pay & Complete'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _showAddServiceDialog(context),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Add Service'),
-                ),
-              ],
-            ),
+            Builder(builder: (_) {
+              final hasDone = selections.any((s) => s.status == QueueStatus.done);
+              final hasRemaining =
+                  selections.any((s) => s.status != QueueStatus.done);
+              return Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  FilledButton.icon(
+                    onPressed: hasDone ? onPayAndComplete : null,
+                    icon: const Icon(Icons.payments_outlined, size: 16),
+                    label: const Text('Pay & Complete'),
+                  ),
+                  if (hasDone && hasRemaining)
+                    OutlinedButton.icon(
+                      onPressed: () => _showCancelRemainingDialog(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF9A3412),
+                        side: const BorderSide(color: Color(0xFFFDBA74)),
+                      ),
+                      icon: const Icon(
+                        Icons.cancel_schedule_send_outlined,
+                        size: 16,
+                      ),
+                      label: const Text('Cancel Remaining'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: () => _showAddServiceDialog(context),
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('Add Service'),
+                  ),
+                ],
+              );
+            }),
           ],
           ],
         ],
@@ -2567,6 +2618,147 @@ class _CancelServiceDialogState extends State<_CancelServiceDialog> {
   }
 }
 
+class _CancelRemainingDialog extends StatefulWidget {
+  const _CancelRemainingDialog({required this.remainingNames});
+
+  final List<String> remainingNames;
+
+  @override
+  State<_CancelRemainingDialog> createState() => _CancelRemainingDialogState();
+}
+
+class _CancelRemainingDialogState extends State<_CancelRemainingDialog> {
+  static const _presets = [
+    'Customer leaving early',
+    'Running out of time',
+    'Customer changed mind',
+    'Staff unavailable',
+  ];
+
+  final _reasonCtrl = TextEditingController();
+  final _pinCtrl = TextEditingController();
+  String? _reasonErr;
+  String? _pinErr;
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.remainingNames.length;
+    return AlertDialog(
+      title: Text(
+        'Cancel $count Remaining Service${count == 1 ? '' : 's'}',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF7ED),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFDBA74)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'These uncompleted services will be removed and not charged:',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF9A3412),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                for (final name in widget.remainingNames)
+                  Text(
+                    '• $name',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Color(0xFF7C2D12),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final p in _presets)
+                ActionChip(
+                  label: Text(p, style: const TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    _reasonCtrl.text = p;
+                    setState(() => _reasonErr = null);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _reasonCtrl,
+            decoration: InputDecoration(
+              labelText: 'Reason (required)',
+              errorText: _reasonErr,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_reasonErr != null) setState(() => _reasonErr = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _pinCtrl,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Owner PIN (required)',
+              errorText: _pinErr,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_pinErr != null) setState(() => _pinErr = null);
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Keep Services'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF9A3412),
+          ),
+          onPressed: () {
+            final reason = _reasonCtrl.text.trim();
+            final pin = _pinCtrl.text.trim();
+            if (reason.isEmpty || pin.isEmpty) {
+              setState(() {
+                _reasonErr = reason.isEmpty ? 'Reason is required.' : null;
+                _pinErr = pin.isEmpty ? 'Owner PIN is required.' : null;
+              });
+              return;
+            }
+            Navigator.pop(context, (reason, pin));
+          },
+          child: const Text('Cancel Remaining'),
+        ),
+      ],
+    );
+  }
+}
+
 class _OverrideReasonsDialog extends StatefulWidget {
   const _OverrideReasonsDialog({required this.controller});
 
@@ -2693,15 +2885,70 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
   String? _errorText;
   bool _saving = false;
 
-  late final int _subtotal;
+  late QueueCustomer _customer;
+  late int _subtotal;
 
   @override
   void initState() {
     super.initState();
+    _customer = widget.customer;
+    _recomputeSubtotal();
+  }
+
+  void _recomputeSubtotal() {
     _subtotal = QueueEngine.computeCustomerSubtotal(
-      customer: widget.customer,
+      customer: _customer,
       allNodes: widget.controller.serviceNodes,
+      completedOnly: true,
     );
+  }
+
+  Future<void> _cancelRemainingInsideDialog() async {
+    final remainingNames = _customer.effectiveServiceSelections
+        .where((s) => s.status != QueueStatus.done)
+        .map(
+          (s) =>
+              widget.controller.serviceNodes
+                  .where((n) => n.id == s.serviceNodeId)
+                  .firstOrNull
+                  ?.name ??
+              'Service',
+        )
+        .toList();
+    if (remainingNames.isEmpty) return;
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => _CancelRemainingDialog(remainingNames: remainingNames),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    try {
+      final updated = await widget.controller.cancelRemainingServicesWithPin(
+        customerId: _customer.id,
+        reason: result.$1,
+        ownerPin: result.$2,
+      );
+      if (mounted) {
+        setState(() {
+          _customer = updated;
+          _recomputeSubtotal();
+          if (_discountType == DiscountType.custom) {
+            _valueCtrl.text = '$_subtotal';
+          }
+          _saving = false;
+        });
+      }
+    } on QueueException catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _errorText = e.message;
+        });
+      }
+    }
   }
 
   @override
@@ -2754,7 +3001,7 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
 
     try {
       await widget.controller.payAndCompleteCustomer(
-        customerId: widget.customer.id,
+        customerId: _customer.id,
         discountType: _discountType,
         discountValue: value,
         paymentMethod: _paymentMethod,
@@ -2773,13 +3020,16 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final selections = widget.customer.effectiveServiceSelections;
+    final selections = _customer.effectiveServiceSelections;
+    final completedCount =
+        selections.where((s) => s.status == QueueStatus.done).length;
+    final remainingCount = selections.length - completedCount;
     final breakdown = _currentBreakdown();
-    final hasIncompleteServices =
-        selections.any((s) => s.status != QueueStatus.done);
+    final hasIncompleteServices = remainingCount > 0;
+    final canPay = completedCount > 0;
 
     return AlertDialog(
-      title: Text('Pay & Complete • ${widget.customer.tokenCode}'),
+      title: Text('Pay & Complete • ${_customer.tokenCode}'),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -2788,7 +3038,7 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                widget.customer.name,
+                _customer.name,
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -2796,13 +3046,15 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
               ),
               const SizedBox(height: 2),
               Text(
-                'Single combined payment for all ${selections.length} service${selections.length == 1 ? '' : 's'}.',
+                hasIncompleteServices
+                    ? 'Billing only $completedCount completed service${completedCount == 1 ? '' : 's'} ($remainingCount remaining excluded).'
+                    : 'Single combined payment for $completedCount completed service${completedCount == 1 ? '' : 's'}.',
                 style: const TextStyle(
                   fontSize: 12.5,
                   color: Color(0xFF475550),
                 ),
               ),
-              if (hasIncompleteServices) ...[
+              if (!canPay) ...[
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -2810,17 +3062,62 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
                     vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3E2),
+                    color: const Color(0xFFFEF3F2),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFF59E0B)),
+                    border: Border.all(color: const Color(0xFFFDA29B)),
                   ),
                   child: const Text(
-                    'Remaining services will be marked Done when paid.',
+                    'No completed services yet. Mark at least one service Done before collecting payment.',
                     style: TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF92400E),
+                      color: Color(0xFFB42318),
                       fontWeight: FontWeight.w600,
                     ),
+                  ),
+                ),
+              ] else if (hasIncompleteServices) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF7ED),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFFDBA74)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Only completed services are charged. Uncompleted services below will be removed and not billed.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF9A3412),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextButton.icon(
+                        onPressed:
+                            _saving ? null : _cancelRemainingInsideDialog,
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFF9A3412),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: const Size(0, 30),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(
+                          Icons.cancel_schedule_send_outlined,
+                          size: 16,
+                        ),
+                        label: Text(
+                          'Cancel $remainingCount remaining service${remainingCount == 1 ? '' : 's'} now',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -2856,6 +3153,7 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
                         final staffName = staffId != null
                             ? widget.staffById[staffId]?.name
                             : null;
+                        final isDone = sel.status == QueueStatus.done;
                         return Padding(
                           padding: EdgeInsets.only(
                             bottom: i == selections.length - 1 ? 0 : 6,
@@ -2868,27 +3166,39 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
                                   children: [
                                     Text(
                                       path,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
+                                        color: isDone
+                                            ? null
+                                            : const Color(0xFF9CA3AF),
+                                        decoration: isDone
+                                            ? null
+                                            : TextDecoration.lineThrough,
                                       ),
                                     ),
-                                    if (staffName != null)
-                                      Text(
-                                        staffName,
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          color: Color(0xFF6B7280),
-                                        ),
+                                    Text(
+                                      isDone
+                                          ? (staffName ?? 'Completed')
+                                          : '${staffName != null ? '$staffName • ' : ''}Not charged',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: isDone
+                                            ? const Color(0xFF6B7280)
+                                            : const Color(0xFF9A3412),
                                       ),
+                                    ),
                                   ],
                                 ),
                               ),
                               Text(
-                                '$price',
-                                style: const TextStyle(
+                                isDone ? '$price' : '0',
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
+                                  color: isDone
+                                      ? null
+                                      : const Color(0xFF9CA3AF),
                                 ),
                               ),
                             ],
@@ -3091,7 +3401,7 @@ class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
           child: const Text('Pay Later'),
         ),
         FilledButton.icon(
-          onPressed: _saving ? null : _submit,
+          onPressed: (_saving || !canPay) ? null : _submit,
           icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
           label: Text(
             _saving ? 'Saving…' : 'Mark Paid (${breakdown.finalAmount})',

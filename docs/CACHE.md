@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 UX polish (`SC-023` ticket price preview → Dashboard)** on top of `SC-022b` (`7a0dc6a`, CI `52670736197` green). **0 open bugs.**
+- **Phase:** **Phase 4 UX polish & billing fix (`SC-024` pay completed only + cancel remaining)** on top of `SC-023` (`36373bf`, CI `52672204858` green). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.9` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers.photo_base64` for tap-to-capture guest photos on top of `v1.8` payment snapshot fields).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md) | [features.md](../features.md).
 - **Deferred Scope:** Staff payments/payroll, commissions, formal receipts, revenue reports/charts, cloud sync, face scan/camera.
 - **Errors Status:** **0 open bugs.** `E-016`, `E-017` (`FIX-006` / `1eaf1fe`), and `E-018` (`FIX-007` / `39dd4cf`, pending live user re-test on Netlify) recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Commit & push `SC-022` (`v1.9`) to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), then test tap-to-capture customer photo on `https://latest--merry-monstera-aee433.netlify.app`.
+- **Next Step:** Commit & push `SC-024` to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), then hard-refresh `https://latest--merry-monstera-aee433.netlify.app` and test `SC-022`–`SC-024`.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -48,7 +48,8 @@
 - `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
 - `2026-12-30`: Implemented & verified **`SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, 5m23s)** green (`No issues found!`, Web + APK + Netlify live) + created `features.md`.
 - `2026-12-30`: Verified **`SC-019`–`SC-021` (`8fc05ff`, CI `52665789036`)** green on Netlify.
-- `2026-12-30`: Implemented **`SC-023`**: Kiosk ticket card shows itemized service prices + **Total Price** with **Edit Services** & **Done** (goes directly to Dashboard).
+- `2026-12-30`: Implemented **`SC-023`**: Kiosk ticket card shows itemized service prices + **Total Price** with **Edit Services** & **Done** (goes directly to Dashboard). CI `52672204858` green.
+- `2026-12-30`: Implemented **`SC-024`**: Checkout charges **only completed (`done`) services** (`completedOnly: true`; uncompleted excluded & logged, 0-done blocked). Added **`Cancel Remaining`** (`cancelRemainingServicesWithPin` + `_CancelRemainingDialog`) on active cards & inside `_PayAndCompleteDialog`.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
