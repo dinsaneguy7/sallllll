@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 Admin Analytics & Reporting (`SC-025`)** on top of `SC-024` (`cc7d2d5`, CI `52673507831` green). **0 open bugs.**
+- **Phase:** **Phase 4 Micro-Level Admin Analytics (`SC-026`)** on top of `SC-025` (`8dac990`, CI `52676905692` green). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.9` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers.photo_base64` for tap-to-capture guest photos on top of `v1.8` payment snapshot fields).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md) | [features.md](../features.md).
 - **Deferred Scope:** Staff payments/payroll, commissions, formal receipts, cloud sync, face recognition/biometrics. (Admin revenue/staff analytics implemented in `SC-025`.)
 - **Errors Status:** **0 open bugs.** `E-016`, `E-017` (`FIX-006` / `1eaf1fe`), and `E-018` (`FIX-007` / `39dd4cf`, pending live user re-test on Netlify) recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Commit & push `SC-025` to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), verify green, then hard-refresh `https://latest--merry-monstera-aee433.netlify.app` and test `SC-022`–`SC-025`.
+- **Next Step:** Commit & push `SC-026` to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), verify green, then hard-refresh `https://latest--merry-monstera-aee433.netlify.app` and test Overview / Graphs / Micro Details tabs.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -52,7 +52,8 @@
 - `2026-12-30`: Verified **`SC-019`–`SC-021` (`8fc05ff`, CI `52665789036`)** green on Netlify.
 - `2026-12-30`: Implemented **`SC-023`**: Kiosk ticket card shows itemized service prices + **Total Price** with **Edit Services** & **Done** (goes directly to Dashboard). CI `52672204858` green.
 - `2026-12-30`: Verified **`SC-024` (`cc7d2d5`, CI `52673507831`)** green: checkout charges **only completed (`done`) services** (`completedOnly: true`) + **`Cancel Remaining`** dialog.
-- `2026-12-30`: Implemented **`SC-025`**: Added offline-first **Admin Analytics Dashboard** (`/analytics`, Owner PIN-gated) with `AnalyticsService`, revenue trend bars, payment breakdown, staff customers/time/prorated revenue, **Performer of the Day** (0–100 score), top services, peak hour, avg wait, and `test/analytics_service_test.dart`.
+- `2026-12-30`: Implemented & verified **`SC-025` (`8dac990`, CI `52676905692`)** green: offline-first **Admin Analytics Dashboard** (`/analytics`).
+- `2026-12-30`: Implemented **`SC-026`**: Added **Graphs** + **Micro Details** tabs (`executionLogs`, `staffServiceMatrix`, comparative bar graphs, filterable Staff × Service & exact per-service execution tables).
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text

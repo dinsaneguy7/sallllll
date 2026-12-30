@@ -117,6 +117,92 @@ class ServicePerformanceStats {
   int get roundedRevenue => revenue.round();
 }
 
+class ServiceExecutionRecord {
+  const ServiceExecutionRecord({
+    required this.serviceDate,
+    required this.tokenCode,
+    required this.customerName,
+    required this.serviceNodeId,
+    required this.serviceName,
+    this.staffId,
+    required this.staffName,
+    this.staffCode,
+    this.preferredStaffName,
+    this.overrideReason,
+    this.startedAt,
+    this.completedAt,
+    this.actualMinutes,
+    this.expectedMinutes,
+    required this.rawPrice,
+    required this.allocatedRevenue,
+    required this.paymentStatus,
+    this.paymentMethod,
+  });
+
+  final String serviceDate;
+  final String tokenCode;
+  final String customerName;
+  final String serviceNodeId;
+  final String serviceName;
+  final String? staffId;
+  final String staffName;
+  final String? staffCode;
+  final String? preferredStaffName;
+  final String? overrideReason;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+  final double? actualMinutes;
+  final double? expectedMinutes;
+  final int rawPrice;
+  final double allocatedRevenue;
+  final PaymentStatus paymentStatus;
+  final PaymentMethod? paymentMethod;
+
+  /// `actual - expected`: negative means faster than expected, positive means slower.
+  double? get varianceMinutes => (actualMinutes != null && expectedMinutes != null)
+      ? actualMinutes! - expectedMinutes!
+      : null;
+
+  int get roundedRevenue => allocatedRevenue.round();
+}
+
+class StaffServiceBreakdown {
+  const StaffServiceBreakdown({
+    required this.staffId,
+    required this.staffName,
+    this.staffCode,
+    required this.serviceNodeId,
+    required this.serviceName,
+    required this.completedCount,
+    required this.revenue,
+    required this.timedCount,
+    this.avgActualMinutes,
+    this.minActualMinutes,
+    this.maxActualMinutes,
+    this.expectedMinutes,
+  });
+
+  final String staffId;
+  final String staffName;
+  final String? staffCode;
+  final String serviceNodeId;
+  final String serviceName;
+  final int completedCount;
+  final double revenue;
+  final int timedCount;
+  final double? avgActualMinutes;
+  final double? minActualMinutes;
+  final double? maxActualMinutes;
+  final double? expectedMinutes;
+
+  double? get varianceMinutes =>
+      (avgActualMinutes != null && expectedMinutes != null)
+          ? avgActualMinutes! - expectedMinutes!
+          : null;
+
+  int get roundedRevenue => revenue.round();
+}
+
 class AnalyticsReport {
   const AnalyticsReport({
     required this.range,
@@ -148,6 +234,8 @@ class AnalyticsReport {
     required this.performerOfPeriod,
     required this.topServices,
     required this.completionRatePercent,
+    this.executionLogs = const [],
+    this.staffServiceMatrix = const [],
   });
 
   final AnalyticsRange range;
@@ -184,6 +272,36 @@ class AnalyticsReport {
   final StaffPerformanceStats? performerOfPeriod;
   final List<ServicePerformanceStats> topServices;
   final double completionRatePercent;
+
+  /// One detailed row per completed service (`SC-026`), sorted newest first.
+  final List<ServiceExecutionRecord> executionLogs;
+
+  /// Grouped Staff × Service summary matrix (`SC-026`).
+  final List<StaffServiceBreakdown> staffServiceMatrix;
+}
+
+class _StaffServiceAccumulator {
+  _StaffServiceAccumulator({
+    required this.staffId,
+    required this.staffName,
+    this.staffCode,
+    required this.serviceNodeId,
+    required this.serviceName,
+    this.expectedMinutes,
+  });
+
+  final String staffId;
+  final String staffName;
+  final String? staffCode;
+  final String serviceNodeId;
+  final String serviceName;
+  final double? expectedMinutes;
+  int completedCount = 0;
+  double revenue = 0;
+  int timedCount = 0;
+  double totalActualMinutes = 0;
+  double? minActualMinutes;
+  double? maxActualMinutes;
 }
 
 class _StaffAccumulator {
@@ -317,6 +435,8 @@ class AnalyticsService {
       for (final s in staffList) s.id: _StaffAccumulator(s),
     };
     final serviceAccMap = <String, _ServiceAccumulator>{};
+    final executionLogs = <ServiceExecutionRecord>[];
+    final staffServiceAccMap = <String, _StaffServiceAccumulator>{};
 
     var paidCustomersCount = 0;
     var unpaidDoneCount = 0;
@@ -518,7 +638,37 @@ class AnalyticsService {
 
           // Staff attribution.
           final staffId = sel.assignedStaffId ?? customer.assignedStaffId;
-          if (staffId != null && staffById.containsKey(staffId)) {
+          final assignedStaff = staffId == null ? null : staffById[staffId];
+          final preferredStaff = sel.preferredStaffId == null
+              ? null
+              : staffById[sel.preferredStaffId!];
+          final expMinutes = _expectedMinutes(node);
+
+          // Micro-level execution log row (every completed service).
+          executionLogs.add(
+            ServiceExecutionRecord(
+              serviceDate: customer.serviceDate,
+              tokenCode: customer.tokenCode,
+              customerName: customer.name,
+              serviceNodeId: sel.serviceNodeId,
+              serviceName: node?.name ?? 'Removed Service',
+              staffId: staffId,
+              staffName: assignedStaff?.name ?? 'Unassigned',
+              staffCode: assignedStaff?.staffCode,
+              preferredStaffName: preferredStaff?.name,
+              overrideReason: hasOverride ? sel.overrideReason!.trim() : null,
+              startedAt: selStart,
+              completedAt: selEnd,
+              actualMinutes: actualMinutes,
+              expectedMinutes: expMinutes,
+              rawPrice: rawPrice,
+              allocatedRevenue: allocatedRevenue,
+              paymentStatus: customer.paymentStatus,
+              paymentMethod: customer.paymentMethod,
+            ),
+          );
+
+          if (staffId != null && assignedStaff != null) {
             final acc = staffAccMap[staffId]!;
             acc.customerIds.add(customer.id);
             acc.servicesCompleted++;
@@ -535,8 +685,35 @@ class AnalyticsService {
             if (actualMinutes != null) {
               acc.timedServicesCount++;
               acc.totalActiveMinutes += actualMinutes;
-              final exp = _expectedMinutes(node) ?? actualMinutes;
+              final exp = expMinutes ?? actualMinutes;
               acc.expectedMinutesForTimed += exp;
+            }
+
+            final matrixKey = '$staffId::${sel.serviceNodeId}';
+            final matrixAcc = staffServiceAccMap.putIfAbsent(
+              matrixKey,
+              () => _StaffServiceAccumulator(
+                staffId: staffId,
+                staffName: assignedStaff.name,
+                staffCode: assignedStaff.staffCode,
+                serviceNodeId: sel.serviceNodeId,
+                serviceName: node?.name ?? 'Removed Service',
+                expectedMinutes: expMinutes,
+              ),
+            );
+            matrixAcc.completedCount++;
+            matrixAcc.revenue += allocatedRevenue;
+            if (actualMinutes != null) {
+              matrixAcc.timedCount++;
+              matrixAcc.totalActualMinutes += actualMinutes;
+              if (matrixAcc.minActualMinutes == null ||
+                  actualMinutes < matrixAcc.minActualMinutes!) {
+                matrixAcc.minActualMinutes = actualMinutes;
+              }
+              if (matrixAcc.maxActualMinutes == null ||
+                  actualMinutes > matrixAcc.maxActualMinutes!) {
+                matrixAcc.maxActualMinutes = actualMinutes;
+              }
             }
           }
         }
@@ -747,6 +924,44 @@ class AnalyticsService {
         ? ((paidCustomersCount + unpaidDoneCount) / settledBase) * 100.0
         : (totalWalkIns > 0 ? 0.0 : 0.0);
 
+    executionLogs.sort((a, b) {
+      final at = a.completedAt ?? a.startedAt;
+      final bt = b.completedAt ?? b.startedAt;
+      if (at != null && bt != null) {
+        final cmp = bt.compareTo(at);
+        if (cmp != 0) return cmp;
+      }
+      final dateCmp = b.serviceDate.compareTo(a.serviceDate);
+      if (dateCmp != 0) return dateCmp;
+      return b.tokenCode.compareTo(a.tokenCode);
+    });
+
+    final staffServiceMatrix = staffServiceAccMap.values
+        .map(
+          (m) => StaffServiceBreakdown(
+            staffId: m.staffId,
+            staffName: m.staffName,
+            staffCode: m.staffCode,
+            serviceNodeId: m.serviceNodeId,
+            serviceName: m.serviceName,
+            completedCount: m.completedCount,
+            revenue: m.revenue,
+            timedCount: m.timedCount,
+            avgActualMinutes: m.timedCount > 0
+                ? m.totalActualMinutes / m.timedCount
+                : null,
+            minActualMinutes: m.minActualMinutes,
+            maxActualMinutes: m.maxActualMinutes,
+            expectedMinutes: m.expectedMinutes,
+          ),
+        )
+        .toList()
+      ..sort((a, b) {
+        final staffCmp = a.staffName.compareTo(b.staffName);
+        if (staffCmp != 0) return staffCmp;
+        return b.completedCount.compareTo(a.completedCount);
+      });
+
     return AnalyticsReport(
       range: range,
       rangeLabel: range.label,
@@ -779,6 +994,8 @@ class AnalyticsService {
       performerOfPeriod: performer,
       topServices: topServices,
       completionRatePercent: completionRate,
+      executionLogs: executionLogs,
+      staffServiceMatrix: staffServiceMatrix,
     );
   }
 }

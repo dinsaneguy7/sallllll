@@ -19,8 +19,42 @@ class AdminAnalyticsScreen extends StatefulWidget {
 
 class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
   AnalyticsRange _range = AnalyticsRange.today;
+  int _activeTab = 0; // 0 = Overview, 1 = Graphs, 2 = Micro Details
+  String? _selectedStaffId;
+  String? _selectedServiceId;
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   String _formatMoney(num value) => value.round().toString();
+
+  String _formatClock(DateTime? dt) {
+    if (dt == null) return '—';
+    final h = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final m = dt.minute.toString().padLeft(2, '0');
+    final suffix = dt.hour < 12 ? 'AM' : 'PM';
+    return '$h:$m $suffix';
+  }
+
+  String _formatVariance(double? diffMin) {
+    if (diffMin == null) return '—';
+    final absVal = diffMin.abs();
+    final txt = _formatDuration(absVal);
+    if (diffMin.abs() < 0.05) return 'On time';
+    return diffMin > 0 ? '+$txt' : '-$txt';
+  }
+
+  Color _varianceColor(double? diffMin) {
+    if (diffMin == null) return const Color(0xFF66756F);
+    if (diffMin <= 0.5) return const Color(0xFF027A48);
+    if (diffMin <= 5) return const Color(0xFFB54708);
+    return const Color(0xFFB42318);
+  }
 
   String _formatDuration(double? minutes) {
     if (minutes == null || minutes.isNaN || minutes <= 0) return '—';
@@ -78,9 +112,9 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1160),
+            constraints: const BoxConstraints(maxWidth: 1240),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
                 // Range filter chips
                 Wrap(
@@ -95,70 +129,107 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                       ),
                   ],
                 ),
+                const SizedBox(height: 10),
+
+                // Section view switcher: Overview / Graphs / Micro Details
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SegmentedButton<int>(
+                    segments: [
+                      const ButtonSegment(
+                        value: 0,
+                        icon: Icon(Icons.dashboard_outlined, size: 17),
+                        label: Text('Overview'),
+                      ),
+                      const ButtonSegment(
+                        value: 1,
+                        icon: Icon(Icons.bar_chart_rounded, size: 17),
+                        label: Text('Graphs'),
+                      ),
+                      ButtonSegment(
+                        value: 2,
+                        icon: const Icon(Icons.table_chart_outlined, size: 17),
+                        label: Text(
+                          'Micro Details (${report.executionLogs.length})',
+                        ),
+                      ),
+                    ],
+                    selected: {_activeTab},
+                    onSelectionChanged: (selection) {
+                      setState(() => _activeTab = selection.first);
+                    },
+                  ),
+                ),
                 const SizedBox(height: 14),
 
-                // Top KPI grid
-                _buildKpiGrid(report),
-                const SizedBox(height: 16),
+                if (_activeTab == 0) ...[
+                  // Top KPI grid
+                  _buildKpiGrid(report),
+                  const SizedBox(height: 16),
 
-                // Performer of the Day / Period spotlight
-                _buildPerformerCard(report),
-                const SizedBox(height: 16),
+                  // Performer of the Day / Period spotlight
+                  _buildPerformerCard(report),
+                  const SizedBox(height: 16),
 
-                // Revenue trend + Payment breakdown (responsive 2-col on wide)
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final trend = _buildRevenueTrendCard(report);
-                    final payments = _buildPaymentBreakdownCard(report);
-                    if (constraints.maxWidth >= 820) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  // Revenue trend + Payment breakdown (responsive 2-col on wide)
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final trend = _buildRevenueTrendCard(report);
+                      final payments = _buildPaymentBreakdownCard(report);
+                      if (constraints.maxWidth >= 820) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 3, child: trend),
+                            const SizedBox(width: 14),
+                            Expanded(flex: 2, child: payments),
+                          ],
+                        );
+                      }
+                      return Column(
                         children: [
-                          Expanded(flex: 3, child: trend),
-                          const SizedBox(width: 14),
-                          Expanded(flex: 2, child: payments),
+                          trend,
+                          const SizedBox(height: 14),
+                          payments,
                         ],
                       );
-                    }
-                    return Column(
-                      children: [
-                        trend,
-                        const SizedBox(height: 14),
-                        payments,
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
+                    },
+                  ),
+                  const SizedBox(height: 16),
 
-                // Staff Performance Leaderboard
-                _buildStaffLeaderboardCard(report),
-                const SizedBox(height: 16),
+                  // Staff Performance Leaderboard
+                  _buildStaffLeaderboardCard(report),
+                  const SizedBox(height: 16),
 
-                // Top Services + Operational Insights
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final servicesCard = _buildTopServicesCard(report);
-                    final insightsCard = _buildOperationalInsightsCard(report);
-                    if (constraints.maxWidth >= 820) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  // Top Services + Operational Insights
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final servicesCard = _buildTopServicesCard(report);
+                      final insightsCard = _buildOperationalInsightsCard(report);
+                      if (constraints.maxWidth >= 820) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 3, child: servicesCard),
+                            const SizedBox(width: 14),
+                            Expanded(flex: 2, child: insightsCard),
+                          ],
+                        );
+                      }
+                      return Column(
                         children: [
-                          Expanded(flex: 3, child: servicesCard),
-                          const SizedBox(width: 14),
-                          Expanded(flex: 2, child: insightsCard),
+                          servicesCard,
+                          const SizedBox(height: 14),
+                          insightsCard,
                         ],
                       );
-                    }
-                    return Column(
-                      children: [
-                        servicesCard,
-                        const SizedBox(height: 14),
-                        insightsCard,
-                      ],
-                    );
-                  },
-                ),
+                    },
+                  ),
+                ] else if (_activeTab == 1) ...[
+                  _buildGraphsTab(report),
+                ] else ...[
+                  _buildMicroDetailsTab(report),
+                ],
               ],
             ),
           ),
@@ -910,6 +981,925 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildGraphsTab(AnalyticsReport report) {
+    final maxStaffRev = report.staffStats.fold<double>(
+      0,
+      (m, s) => s.revenueAttributed > m ? s.revenueAttributed : m,
+    );
+    final maxStaffWork = report.staffStats.fold<int>(
+      0,
+      (m, s) {
+        final localMax = s.servicesCompleted > s.customersServed
+            ? s.servicesCompleted
+            : s.customersServed;
+        return localMax > m ? localMax : m;
+      },
+    );
+    final timedServices = report.topServices
+        .where((s) => s.avgActualMinutes != null || s.expectedMinutes != null)
+        .toList();
+    final maxSvcTime = timedServices.fold<double>(
+      0,
+      (m, s) {
+        final a = s.avgActualMinutes ?? 0;
+        final e = s.expectedMinutes ?? 0;
+        final top = a > e ? a : e;
+        return top > m ? top : m;
+      },
+    );
+    final timedMatrix = report.staffServiceMatrix
+        .where((m) => m.avgActualMinutes != null || m.expectedMinutes != null)
+        .toList();
+    final maxMatrixTime = timedMatrix.fold<double>(
+      0,
+      (m, row) {
+        final a = row.avgActualMinutes ?? 0;
+        final e = row.expectedMinutes ?? 0;
+        final top = a > e ? a : e;
+        return top > m ? top : m;
+      },
+    );
+
+    return Column(
+      children: [
+        // 1. Staff Revenue Comparison
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Staff Revenue Comparison',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Prorated settled revenue attributed to each staff member',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+                ),
+                const SizedBox(height: 14),
+                if (report.staffStats.isEmpty || maxStaffRev == 0)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'No settled staff revenue in this period.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  for (final s in report.staffStats) ...[
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 110,
+                          child: Text(
+                            s.staff.name,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: maxStaffRev > 0
+                                  ? (s.revenueAttributed / maxStaffRev)
+                                      .clamp(0.0, 1.0)
+                                  : 0,
+                              minHeight: 16,
+                              backgroundColor: const Color(0xFFE6ECE9),
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                Color(0xFF0F766E),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 96,
+                          child: Text(
+                            '${_formatMoney(s.roundedRevenue)} (${report.totalRevenue > 0 ? ((s.revenueAttributed / report.totalRevenue) * 100).toStringAsFixed(0) : '0'}%)',
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 2. Staff Customers vs Services Dual Bar Graph
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Customers & Services per Staff',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                const Wrap(
+                  spacing: 12,
+                  children: [
+                    _LegendDot(color: Color(0xFF155EEF), label: 'Customers'),
+                    _LegendDot(
+                      color: Color(0xFF0F766E),
+                      label: 'Services Done',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (report.staffStats.isEmpty || maxStaffWork == 0)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'No completed staff work in this period.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  for (final s in report.staffStats) ...[
+                    Text(
+                      s.staff.name,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    _LabeledBarRow(
+                      label: 'Customers',
+                      valueText: '${s.customersServed}',
+                      fraction: maxStaffWork > 0
+                          ? s.customersServed / maxStaffWork
+                          : 0,
+                      color: const Color(0xFF155EEF),
+                    ),
+                    const SizedBox(height: 4),
+                    _LabeledBarRow(
+                      label: 'Services',
+                      valueText: '${s.servicesCompleted}',
+                      fraction: maxStaffWork > 0
+                          ? s.servicesCompleted / maxStaffWork
+                          : 0,
+                      color: const Color(0xFF0F766E),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 3. Actual vs Expected Service Time Comparison
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Actual vs Expected Time per Service',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                const Wrap(
+                  spacing: 12,
+                  children: [
+                    _LegendDot(
+                      color: Color(0xFF94A3B8),
+                      label: 'Expected (Est.)',
+                    ),
+                    _LegendDot(
+                      color: Color(0xFF027A48),
+                      label: 'Actual (On time/Fast)',
+                    ),
+                    _LegendDot(
+                      color: Color(0xFFB54708),
+                      label: 'Actual (Over Est.)',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (timedServices.isEmpty || maxSvcTime == 0)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'No timed services recorded yet.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  for (final svc in timedServices) ...[
+                    Builder(
+                      builder: (_) {
+                        final isOver = svc.avgActualMinutes != null &&
+                            svc.expectedMinutes != null &&
+                            svc.avgActualMinutes! > svc.expectedMinutes! + 0.5;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${svc.name} (${svc.completedCount} done)',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            _LabeledBarRow(
+                              label: 'Expected',
+                              valueText: _formatDuration(svc.expectedMinutes),
+                              fraction: maxSvcTime > 0
+                                  ? (svc.expectedMinutes ?? 0) / maxSvcTime
+                                  : 0,
+                              color: const Color(0xFF94A3B8),
+                            ),
+                            const SizedBox(height: 4),
+                            _LabeledBarRow(
+                              label: 'Actual',
+                              valueText: _formatDuration(svc.avgActualMinutes),
+                              fraction: maxSvcTime > 0
+                                  ? (svc.avgActualMinutes ?? 0) / maxSvcTime
+                                  : 0,
+                              color: isOver
+                                  ? const Color(0xFFB54708)
+                                  : const Color(0xFF027A48),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 4. Staff × Service Time Breakdown Graph
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Who Took What Time (Staff × Service)',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Average actual duration vs estimated duration for each staff-service pair',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+                ),
+                const SizedBox(height: 14),
+                if (timedMatrix.isEmpty || maxMatrixTime == 0)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'No staff-service timing data recorded yet.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  for (final row in timedMatrix) ...[
+                    Builder(
+                      builder: (_) {
+                        final diff = row.varianceMinutes;
+                        final barColor = _varianceColor(diff);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${row.staffName} • ${row.serviceName} (×${row.completedCount})',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${_formatDuration(row.avgActualMinutes)} / est. ${_formatDuration(row.expectedMinutes)}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: barColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(5),
+                              child: LinearProgressIndicator(
+                                value: maxMatrixTime > 0
+                                    ? ((row.avgActualMinutes ?? 0) /
+                                            maxMatrixTime)
+                                        .clamp(0.0, 1.0)
+                                    : 0,
+                                minHeight: 11,
+                                backgroundColor: const Color(0xFFE6ECE9),
+                                valueColor:
+                                    AlwaysStoppedAnimation<Color>(barColor),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMicroDetailsTab(AnalyticsReport report) {
+    final staffOptions = <String, String>{};
+    for (final s in report.staffStats) {
+      staffOptions[s.staff.id] = s.staff.name;
+    }
+    final serviceOptions = <String, String>{};
+    for (final svc in report.topServices) {
+      serviceOptions[svc.serviceNodeId] = svc.name;
+    }
+
+    final query = _searchQuery.trim().toLowerCase();
+
+    final filteredMatrix = report.staffServiceMatrix.where((row) {
+      if (_selectedStaffId != null && row.staffId != _selectedStaffId) {
+        return false;
+      }
+      if (_selectedServiceId != null &&
+          row.serviceNodeId != _selectedServiceId) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final hay =
+            '${row.staffName} ${row.staffCode ?? ''} ${row.serviceName}'
+                .toLowerCase();
+        if (!hay.contains(query)) return false;
+      }
+      return true;
+    }).toList();
+
+    final filteredLogs = report.executionLogs.where((log) {
+      if (_selectedStaffId != null && log.staffId != _selectedStaffId) {
+        return false;
+      }
+      if (_selectedServiceId != null &&
+          log.serviceNodeId != _selectedServiceId) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final hay =
+            '${log.tokenCode} ${log.customerName} ${log.staffName} ${log.staffCode ?? ''} ${log.serviceName} ${log.overrideReason ?? ''}'
+                .toLowerCase();
+        if (!hay.contains(query)) return false;
+      }
+      return true;
+    }).toList();
+
+    final filteredRev = filteredLogs.fold<double>(
+      0,
+      (sum, r) => sum + r.allocatedRevenue,
+    );
+    final timedLogs =
+        filteredLogs.where((r) => r.actualMinutes != null).toList();
+    final avgMin = timedLogs.isEmpty
+        ? null
+        : timedLogs.fold<double>(0, (s, r) => s + r.actualMinutes!) /
+            timedLogs.length;
+    final fastestMin = timedLogs.isEmpty
+        ? null
+        : timedLogs
+            .map((r) => r.actualMinutes!)
+            .reduce((a, b) => a < b ? a : b);
+    final slowestMin = timedLogs.isEmpty
+        ? null
+        : timedLogs
+            .map((r) => r.actualMinutes!)
+            .reduce((a, b) => a > b ? a : b);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Filter controls card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Filter Micro Details',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButtonFormField<String?>(
+                        initialValue: staffOptions.containsKey(_selectedStaffId)
+                            ? _selectedStaffId
+                            : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Staff',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('All Staff'),
+                          ),
+                          for (final e in staffOptions.entries)
+                            DropdownMenuItem<String?>(
+                              value: e.key,
+                              child: Text(
+                                e.value,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => _selectedStaffId = v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 210,
+                      child: DropdownButtonFormField<String?>(
+                        initialValue:
+                            serviceOptions.containsKey(_selectedServiceId)
+                                ? _selectedServiceId
+                                : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Service',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('All Services'),
+                          ),
+                          for (final e in serviceOptions.entries)
+                            DropdownMenuItem<String?>(
+                              value: e.key,
+                              child: Text(
+                                e.value,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _selectedServiceId = v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 240,
+                      child: TextField(
+                        controller: _searchController,
+                        decoration: InputDecoration(
+                          labelText: 'Search token / customer / staff',
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 16),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                        ),
+                        onChanged: (v) => setState(() => _searchQuery = v),
+                      ),
+                    ),
+                    if (_selectedStaffId != null ||
+                        _selectedServiceId != null ||
+                        _searchQuery.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() {
+                            _selectedStaffId = null;
+                            _selectedServiceId = null;
+                            _searchQuery = '';
+                          });
+                        },
+                        icon: const Icon(Icons.clear_all, size: 18),
+                        label: const Text('Reset'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _MiniStatChip(
+                      label: 'Records',
+                      value: '${filteredLogs.length}',
+                    ),
+                    _MiniStatChip(
+                      label: 'Revenue',
+                      value: _formatMoney(filteredRev),
+                      valueColor: const Color(0xFF0F766E),
+                    ),
+                    _MiniStatChip(
+                      label: 'Avg Time',
+                      value: _formatDuration(avgMin),
+                    ),
+                    _MiniStatChip(
+                      label: 'Fastest',
+                      value: _formatDuration(fastestMin),
+                      valueColor: const Color(0xFF027A48),
+                    ),
+                    _MiniStatChip(
+                      label: 'Slowest',
+                      value: _formatDuration(slowestMin),
+                      valueColor: const Color(0xFFB54708),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Table 1: Staff × Service Matrix
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Staff × Service Summary Table',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Exact breakdown of which staff performed which service, count, average/min/max time vs estimate, and revenue',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+                ),
+                const SizedBox(height: 12),
+                if (filteredMatrix.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'No matching staff-service records.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowColor: WidgetStateProperty.all(
+                        const Color(0xFFF2F6F4),
+                      ),
+                      columnSpacing: 18,
+                      columns: const [
+                        DataColumn(label: Text('Staff')),
+                        DataColumn(label: Text('Service')),
+                        DataColumn(label: Text('Count'), numeric: true),
+                        DataColumn(label: Text('Avg Time')),
+                        DataColumn(label: Text('Min – Max')),
+                        DataColumn(label: Text('Est.')),
+                        DataColumn(label: Text('Diff vs Est.')),
+                        DataColumn(label: Text('Revenue'), numeric: true),
+                      ],
+                      rows: [
+                        for (final row in filteredMatrix)
+                          DataRow(
+                            cells: [
+                              DataCell(
+                                Text(
+                                  row.staffCode == null
+                                      ? row.staffName
+                                      : '${row.staffName} (${row.staffCode})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              DataCell(Text(row.serviceName)),
+                              DataCell(Text('${row.completedCount}')),
+                              DataCell(
+                                Text(
+                                  _formatDuration(row.avgActualMinutes),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  row.minActualMinutes == null
+                                      ? '—'
+                                      : '${_formatDuration(row.minActualMinutes)} – ${_formatDuration(row.maxActualMinutes)}',
+                                ),
+                              ),
+                              DataCell(
+                                Text(_formatDuration(row.expectedMinutes)),
+                              ),
+                              DataCell(
+                                Text(
+                                  _formatVariance(row.varianceMinutes),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: _varianceColor(row.varianceMinutes),
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  _formatMoney(row.roundedRevenue),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F766E),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Table 2: Exact Service Execution Log
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Exact Service Execution Log (${filteredLogs.length})',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Every individual completed service with timestamps, duration vs estimate, staff, payment status, and override reason',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+                ),
+                const SizedBox(height: 12),
+                if (filteredLogs.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'No completed service execution logs match these filters.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowColor: WidgetStateProperty.all(
+                        const Color(0xFFF2F6F4),
+                      ),
+                      columnSpacing: 16,
+                      columns: const [
+                        DataColumn(label: Text('Date')),
+                        DataColumn(label: Text('Token')),
+                        DataColumn(label: Text('Customer')),
+                        DataColumn(label: Text('Service')),
+                        DataColumn(label: Text('Staff')),
+                        DataColumn(label: Text('Start')),
+                        DataColumn(label: Text('End')),
+                        DataColumn(label: Text('Taken')),
+                        DataColumn(label: Text('Est.')),
+                        DataColumn(label: Text('Diff')),
+                        DataColumn(label: Text('Billed'), numeric: true),
+                        DataColumn(label: Text('Payment')),
+                        DataColumn(label: Text('Override')),
+                      ],
+                      rows: [
+                        for (final log in filteredLogs)
+                          DataRow(
+                            cells: [
+                              DataCell(Text(log.serviceDate)),
+                              DataCell(
+                                Text(
+                                  log.tokenCode,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              DataCell(Text(log.customerName)),
+                              DataCell(Text(log.serviceName)),
+                              DataCell(Text(log.staffName)),
+                              DataCell(Text(_formatClock(log.startedAt))),
+                              DataCell(Text(_formatClock(log.completedAt))),
+                              DataCell(
+                                Text(
+                                  _formatDuration(log.actualMinutes),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(_formatDuration(log.expectedMinutes)),
+                              ),
+                              DataCell(
+                                Text(
+                                  _formatVariance(log.varianceMinutes),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: _varianceColor(log.varianceMinutes),
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  log.paymentStatus == PaymentStatus.paid
+                                      ? _formatMoney(log.roundedRevenue)
+                                      : '${_formatMoney(log.rawPrice)}*',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        log.paymentStatus == PaymentStatus.paid
+                                            ? const Color(0xFF0F766E)
+                                            : const Color(0xFFB54708),
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  log.paymentStatus == PaymentStatus.paid
+                                      ? (log.paymentMethod?.label ?? 'Paid')
+                                      : 'Unpaid',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color:
+                                        log.paymentStatus == PaymentStatus.paid
+                                            ? const Color(0xFF027A48)
+                                            : const Color(0xFFB54708),
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  log.overrideReason ?? '—',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: log.overrideReason != null
+                                        ? const Color(0xFFB54708)
+                                        : const Color(0xFF66756F),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  '* Unpaid services show base list price until checkout settles final prorated amount.',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF66756F)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  const _LegendDot({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11.5, color: Color(0xFF52605A)),
+        ),
+      ],
+    );
+  }
+}
+
+class _LabeledBarRow extends StatelessWidget {
+  const _LabeledBarRow({
+    required this.label,
+    required this.valueText,
+    required this.fraction,
+    required this.color,
+  });
+
+  final String label;
+  final String valueText;
+  final double fraction;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 68,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 11.5, color: Color(0xFF52605A)),
+          ),
+        ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: LinearProgressIndicator(
+              value: fraction.clamp(0.0, 1.0),
+              minHeight: 11,
+              backgroundColor: const Color(0xFFE6ECE9),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 52,
+          child: Text(
+            valueText,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     );
   }
 }

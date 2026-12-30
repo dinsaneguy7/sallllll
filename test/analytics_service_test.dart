@@ -228,6 +228,25 @@ void main() {
     expect(today.performerOfPeriod?.staff.id, 'st_1');
     expect(today.performerOfPeriod!.performanceScore, greaterThan(90));
 
+    // Micro-level execution logs & Staff × Service matrix (SC-026).
+    expect(today.executionLogs.length, 4);
+    final aaravHairMatrix = today.staffServiceMatrix.firstWhere(
+      (m) => m.staffId == 'st_1' && m.serviceNodeId == 'svc_hair',
+    );
+    expect(aaravHairMatrix.completedCount, 2);
+    expect(aaravHairMatrix.avgActualMinutes, closeTo(25.0, 0.01));
+    expect(aaravHairMatrix.minActualMinutes, closeTo(25.0, 0.01));
+    expect(aaravHairMatrix.maxActualMinutes, closeTo(25.0, 0.01));
+    expect(aaravHairMatrix.varianceMinutes, closeTo(-5.0, 0.01));
+    expect(aaravHairMatrix.roundedRevenue, 760);
+
+    final sitaFacialMatrix = today.staffServiceMatrix.firstWhere(
+      (m) => m.staffId == 'st_2' && m.serviceNodeId == 'svc_facial',
+    );
+    expect(sitaFacialMatrix.completedCount, 1);
+    expect(sitaFacialMatrix.varianceMinutes, closeTo(10.0, 0.01));
+    expect(sitaFacialMatrix.roundedRevenue, 540);
+
     // 7-day range includes oldPaid.
     final week = AnalyticsService.compute(
       range: AnalyticsRange.last7Days,
