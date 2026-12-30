@@ -1101,4 +1101,90 @@ void main() {
     final restored = QueueCustomer.fromJson(legacyJson);
     expect(restored.paymentStatus, PaymentStatus.paid);
   });
+
+  test('v1.9: customer can register with photo only or name, but not neither', () async {
+    final db = InMemoryDatabase();
+    final controller = await AppController.initialize(db);
+    await controller.registerOwner(
+      name: 'Owner',
+      phone: '9800000001',
+      address: 'Main',
+      pin: '1234',
+      confirmPin: '1234',
+      servesCustomers: false,
+    );
+    await controller.saveBusiness(
+      name: 'Shop',
+      location: 'Center',
+      phone: '9800000000',
+      openTime: '09:00',
+      closeTime: '20:00',
+      offDays: const [],
+    );
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Haircut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 300,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+    await controller.saveStaff(
+      name: 'Ravi',
+      phone: '9800000011',
+      providesAll: true,
+    );
+    await controller.goLive(ownerId: controller.owners.first.id, pin: '1234');
+
+    // Neither name nor photo fails
+    await expectLater(
+      () => controller.registerCustomer(
+        name: '   ',
+        serviceSelections: [QueueServiceSelection(serviceNodeId: cut.id)],
+        now: monday10am,
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Photo only succeeds and defaults name to Photo Guest
+    const samplePhoto = 'aGVsbG8=';
+    final photoCust = await controller.registerCustomer(
+      name: '',
+      photoBase64: samplePhoto,
+      serviceSelections: [QueueServiceSelection(serviceNodeId: cut.id)],
+      now: monday10am,
+    );
+    expect(photoCust.name, QueueEngine.defaultPhotoGuestName);
+    expect(photoCust.hasPhoto, isTrue);
+    expect(photoCust.photoBase64, samplePhoto);
+
+    // JSON round-trip preserves photo_base64
+    final roundTrip = QueueCustomer.fromJson(photoCust.toJson());
+    expect(roundTrip.photoBase64, samplePhoto);
+    expect(roundTrip.hasPhoto, isTrue);
+
+    // Clearing photo while keeping blank name is blocked
+    await expectLater(
+      () => controller.updateCustomer(
+        customerId: photoCust.id,
+        newName: '',
+        clearPhoto: true,
+        newSelections: [QueueServiceSelection(serviceNodeId: cut.id)],
+        now: monday10am,
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Adding a name and clearing photo succeeds
+    final named = await controller.updateCustomer(
+      customerId: photoCust.id,
+      newName: 'Sita',
+      clearPhoto: true,
+      newSelections: [QueueServiceSelection(serviceNodeId: cut.id)],
+      now: monday10am,
+    );
+    expect(named.name, 'Sita');
+    expect(named.hasPhoto, isFalse);
+  });
 }

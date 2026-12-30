@@ -6,7 +6,7 @@ import '../../domain/models/models.dart';
 import 'app_database.dart';
 
 /// Offline cross-platform persistence adapter backed by SharedPreferences
-/// (Android SharedPreferences / Web localStorage), structured as schema v1.7
+/// (Android SharedPreferences / Web localStorage), structured as schema v1.9
 /// JSON tables. Zero WASM/FFI setup needed.
 class LocalDatabase implements AppDatabase {
   LocalDatabase._(this._prefs);
@@ -25,7 +25,7 @@ class LocalDatabase implements AppDatabase {
 
   static Future<LocalDatabase> open() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kSchemaVersion, '1.8.0');
+    await prefs.setString(_kSchemaVersion, '1.9.0');
     return LocalDatabase._(prefs);
   }
 

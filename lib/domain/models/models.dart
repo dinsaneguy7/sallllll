@@ -822,6 +822,7 @@ class QueueCustomer {
     required this.tokenNumber,
     required this.tokenCode,
     required this.name,
+    this.photoBase64,
     required this.serviceNodeId,
     this.preferredStaffId,
     this.assignedStaffId,
@@ -850,6 +851,9 @@ class QueueCustomer {
   final int tokenNumber;
   final String tokenCode;
   final String name;
+  /// Optional tap-to-capture customer photo stored offline as compressed base64 (`v1.9`).
+  /// Lets non-techy walk-in customers skip typing a name. Not face recognition.
+  final String? photoBase64;
   /// Primary service node ID (always equals `effectiveServiceSelections.first.serviceNodeId`).
   final String serviceNodeId;
   final String? preferredStaffId;
@@ -889,6 +893,8 @@ class QueueCustomer {
     ];
   }
 
+  bool get hasPhoto => photoBase64 != null && photoBase64!.isNotEmpty;
+
   bool usesServiceNode(String nodeId) =>
       effectiveServiceSelections.any((s) => s.serviceNodeId == nodeId);
 
@@ -901,6 +907,8 @@ class QueueCustomer {
 
   QueueCustomer copyWith({
     String? name,
+    String? photoBase64,
+    bool clearPhoto = false,
     String? serviceNodeId,
     String? preferredStaffId,
     bool clearPreferredStaff = false,
@@ -931,6 +939,7 @@ class QueueCustomer {
       tokenNumber: tokenNumber,
       tokenCode: tokenCode,
       name: name ?? this.name,
+      photoBase64: clearPhoto ? null : (photoBase64 ?? this.photoBase64),
       serviceNodeId: serviceNodeId ?? this.serviceNodeId,
       preferredStaffId: clearPreferredStaff
           ? null
@@ -967,6 +976,7 @@ class QueueCustomer {
       'token_number': tokenNumber,
       'token_code': tokenCode,
       'name': name,
+      'photo_base64': photoBase64,
       'service_node_id': selections.first.serviceNodeId,
       'preferred_staff_id': selections.first.preferredStaffId,
       'assigned_staff_id': assignedStaffId,
@@ -1046,6 +1056,7 @@ class QueueCustomer {
       tokenNumber: (map['token_number'] as num?)?.toInt() ?? 1,
       tokenCode: map['token_code'] as String,
       name: map['name'] as String,
+      photoBase64: map['photo_base64'] as String?,
       serviceNodeId: parsedSelections.first.serviceNodeId,
       preferredStaffId: parsedSelections.first.preferredStaffId,
       assignedStaffId: legacyAssignedId,

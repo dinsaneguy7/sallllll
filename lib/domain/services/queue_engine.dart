@@ -669,19 +669,29 @@ class QueueEngine {
     return normalized;
   }
 
-  /// Registers a walk-in customer with a required name (E-002), 1+ services
-  /// with optional per-service preferred staff (`v1.3`), and a daily token
-  /// partitioned by local `service_date` (E-009).
+  /// Default display name when a walk-in customer captures a photo instead of typing a name (`v1.9`).
+  static const String defaultPhotoGuestName = 'Photo Guest';
+
+  /// Registers a walk-in customer with a name OR tap-to-capture photo (`v1.9`),
+  /// 1+ services with optional per-service preferred staff (`v1.3`), and a daily
+  /// token partitioned by local `service_date` (E-009).
   Future<QueueCustomer> registerCustomer({
     required String businessId,
     required String name,
+    String? photoBase64,
     String? serviceNodeId,
     String? preferredStaffId,
     List<QueueServiceSelection>? serviceSelections,
     DateTime? now,
   }) async {
-    final nameErr = Validators.requiredText(name, 'Customer name');
-    if (nameErr != null) throw QueueException(nameErr);
+    final trimmedName = name.trim();
+    final cleanPhoto =
+        (photoBase64 != null && photoBase64.isNotEmpty) ? photoBase64 : null;
+    if (trimmedName.isEmpty && cleanPhoto == null) {
+      throw QueueException('Please enter your name or take a photo.');
+    }
+    final resolvedName =
+        trimmedName.isEmpty ? defaultPhotoGuestName : trimmedName;
 
     final rawSelections = (serviceSelections != null && serviceSelections.isNotEmpty)
         ? serviceSelections
@@ -716,7 +726,8 @@ class QueueEngine {
       serviceDate: serviceDate,
       tokenNumber: nextToken,
       tokenCode: formatTokenCode(nextToken),
-      name: name.trim(),
+      name: resolvedName,
+      photoBase64: cleanPhoto,
       serviceNodeId: validated.first.serviceNodeId,
       preferredStaffId: validated.first.preferredStaffId,
       serviceSelections: validated,
@@ -730,10 +741,12 @@ class QueueEngine {
   }
 
   /// Updates a waiting customer's selected services, per-service preferred staff,
-  /// and optionally name (`v1.3`).
+  /// and optionally name or photo (`v1.3`, `v1.9`).
   Future<QueueCustomer> updateCustomer({
     required String customerId,
     String? newName,
+    String? photoBase64,
+    bool clearPhoto = false,
     required List<QueueServiceSelection> newSelections,
     DateTime? now,
   }) async {
@@ -746,14 +759,23 @@ class QueueEngine {
       throw QueueException('Only waiting customers can edit their booking.');
     }
 
-    final resolvedName = newName == null ? existing.name : newName.trim();
-    final nameErr = Validators.requiredText(resolvedName, 'Customer name');
-    if (nameErr != null) throw QueueException(nameErr);
+    final nextPhoto = clearPhoto
+        ? null
+        : ((photoBase64 != null && photoBase64.isNotEmpty)
+            ? photoBase64
+            : existing.photoBase64);
+    final rawName = newName == null ? existing.name : newName.trim();
+    if (rawName.isEmpty && (nextPhoto == null || nextPhoto.isEmpty)) {
+      throw QueueException('Please enter your name or take a photo.');
+    }
+    final resolvedName = rawName.isEmpty ? defaultPhotoGuestName : rawName;
 
     final validated = await _validateSelections(newSelections);
     final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
     final updated = existing.copyWith(
       name: resolvedName,
+      photoBase64: nextPhoto,
+      clearPhoto: nextPhoto == null,
       serviceNodeId: validated.first.serviceNodeId,
       preferredStaffId: validated.first.preferredStaffId,
       clearPreferredStaff: validated.first.preferredStaffId == null,

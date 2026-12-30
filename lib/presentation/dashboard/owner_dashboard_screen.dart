@@ -11,8 +11,9 @@ import '../../domain/services/service_tree_service.dart';
 import '../auth/admin_login_screen.dart';
 import '../kiosk/customer_kiosk_screen.dart';
 import '../staff/staff_login_screen.dart';
+import '../widgets/customer_avatar.dart';
 
-/// Mockup-inspired Owner Dashboard (no face scan, no camera, no payment):
+/// Mockup-inspired Owner Dashboard (offline-first, no face recognition):
 /// - Opens directly without PIN when the store is live
 /// - Top rounded Queue List panel with live derived counts & queue rows
 /// - Prominent "New Customer" shortcut + "Staff Login" button
@@ -907,6 +908,14 @@ class _QueueListPanel extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
+                      if (uc.hasPhoto) ...[
+                        CustomerAvatar(
+                          photoBase64: uc.photoBase64,
+                          size: 32,
+                          label: '${uc.tokenCode} • ${uc.name}',
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Text(
                         uc.tokenCode,
                         style: const TextStyle(
@@ -979,6 +988,14 @@ class _QueueListPanel extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
+                    if (hc.hasPhoto) ...[
+                      CustomerAvatar(
+                        photoBase64: hc.photoBase64,
+                        size: 30,
+                        label: '${hc.tokenCode} • ${hc.name}',
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     Text(
                       hc.tokenCode,
                       style: const TextStyle(
@@ -1578,6 +1595,14 @@ class _QueueRowCard extends StatelessWidget {
             onTap: onToggleCollapsed,
             child: Row(
               children: [
+                if (customer.hasPhoto) ...[
+                  CustomerAvatar(
+                    photoBase64: customer.photoBase64,
+                    size: 34,
+                    label: '${customer.tokenCode} • ${customer.name}',
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Text(
                   customer.tokenCode,
                   style: const TextStyle(

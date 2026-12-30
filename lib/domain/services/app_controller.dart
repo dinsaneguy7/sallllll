@@ -309,6 +309,7 @@ class AppController extends ChangeNotifier {
 
   Future<QueueCustomer> registerCustomer({
     required String name,
+    String? photoBase64,
     String? serviceNodeId,
     String? preferredStaffId,
     List<QueueServiceSelection>? serviceSelections,
@@ -317,6 +318,7 @@ class AppController extends ChangeNotifier {
     final customer = await queueEngine.registerCustomer(
       businessId: businessId,
       name: name,
+      photoBase64: photoBase64,
       serviceNodeId: serviceNodeId,
       preferredStaffId: preferredStaffId,
       serviceSelections: serviceSelections,
@@ -329,12 +331,16 @@ class AppController extends ChangeNotifier {
   Future<QueueCustomer> updateCustomer({
     required String customerId,
     String? newName,
+    String? photoBase64,
+    bool clearPhoto = false,
     required List<QueueServiceSelection> newSelections,
     DateTime? now,
   }) async {
     final updated = await queueEngine.updateCustomer(
       customerId: customerId,
       newName: newName,
+      photoBase64: photoBase64,
+      clearPhoto: clearPhoto,
       newSelections: newSelections,
       now: now,
     );

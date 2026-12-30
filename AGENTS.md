@@ -33,7 +33,7 @@ Whenever any concept, workflow, or database structure changes:
 
 ## 5. Non-Negotiable Product Rules
 - 100% on-site, **offline-first** (no cloud APIs, no CDN fonts/assets in production).
-- Customers identified **only by name + token** (no customer face scan).
+- Customers identified by **name OR tap-to-capture photo** + token (no face recognition/biometrics).
 - Owner auth via **4–6 digit PIN** (hashed, never plaintext).
 - Staff eligibility is **always** checked against the **final (leaf) service item**.
 - Dashboard counts are **derived from live records**, never stored/typed manually.

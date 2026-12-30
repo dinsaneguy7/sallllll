@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 UX polish (`SC-019` `ed013db`, `SC-020` `c882776`, `SC-021` pending push)** on top of `SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, `No issues found!`). `SC-021` adds collapsible customer cards + `Minimize all` / `Expand all` toggle in `Queue List`. **0 open bugs.**
+- **Phase:** **Phase 4 UX polish (`SC-022` `v1.9` customer photo fallback)** on top of `SC-018`–`SC-021` (`8fc05ff`, CI `52665789036` green). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
-- **Schema Version:** `v1.8` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers` payment snapshot fields: `payment_status`, `subtotal_amount`, `discount_type`, `discount_value`, `discount_amount`, `final_amount`, `payment_method`, `payment_note`, `paid_at` — legacy `done` rows default to `paid`).
+- **Schema Version:** `v1.9` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers.photo_base64` for tap-to-capture guest photos on top of `v1.8` payment snapshot fields).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md) | [features.md](../features.md).
 - **Deferred Scope:** Staff payments/payroll, commissions, formal receipts, revenue reports/charts, cloud sync, face scan/camera.
 - **Errors Status:** **0 open bugs.** `E-016`, `E-017` (`FIX-006` / `1eaf1fe`), and `E-018` (`FIX-007` / `39dd4cf`, pending live user re-test on Netlify) recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Commit & push `SC-019` to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), then verify the new Dashboard & Kiosk UX on `https://latest--merry-monstera-aee433.netlify.app`.
+- **Next Step:** Commit & push `SC-022` (`v1.9`) to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), then test tap-to-capture customer photo on `https://latest--merry-monstera-aee433.netlify.app`.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -35,7 +35,7 @@
 | `lib/presentation/welcome/welcome_screen.dart` | Register/Login + `Customer Kiosk` shortcut when `isLive` |
 | `lib/presentation/auth/admin_{register,login}_screen.dart` | Admin & co-owner registration and PIN login |
 | `lib/presentation/setup/*.dart` | Setup Hub (with Live Dashboard/Kiosk tiles), Business, Service Tree/Form, Staff/Link, Co-Owners, Preview + Go Live PIN gate |
-| `lib/presentation/widgets/service_image_thumbnail.dart` | Offline-first thumbnail widget (`cachedBase64` preferred) |
+| `lib/presentation/widgets/service_image_thumbnail.dart`, `customer_avatar.dart` | Offline-first thumbnail widget (`cachedBase64` preferred) & tappable-to-zoom guest photo avatar (`v1.9`) |
 | `lib/presentation/kiosk/customer_kiosk_screen.dart` | Name input (`E-002`), multi-service selection with per-service staff picker (live busy/min-wait/queue-# preview), `T-XXX` ticket, full Edit Booking mode (`SC-012`) |
 | `lib/presentation/dashboard/owner_dashboard_screen.dart` | Top rounded Queue List panel (all service/staff lines + `Edit` button), live counts, `New Customer` + `Staff Login` buttons, PIN-gated Setup Hub icon, 2-column Staff Status grid (toggles locked unless Owner signed in) |
 | `lib/presentation/staff/staff_{login,status}_screen.dart` | Offline Staff ID + password login and self-service `in` / `break` / `leave` status screen |
@@ -47,9 +47,8 @@
 - `2026-12-30`: Fixed 6 premature dialog `TextEditingController.dispose()` calls + 4 `DropdownButtonFormField` `isExpanded: true` guards (`39dd4cf`, CI `52652198359`, `releasev0.001.22`, `E-018` / `FIX-007`) — pending user re-test on Netlify.
 - `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
 - `2026-12-30`: Implemented & verified **`SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, 5m23s)** green (`No issues found!`, Web + APK + Netlify live) + created `features.md`.
-- `2026-12-30`: Implemented & pushed **`SC-019` (`ed013db`, CI `52663704920`)**: pinned `New Customer`/`Staff Login`, wide split-view + mobile staff strip/tabs, collapsible >3 service rows, sticky Kiosk confirm bar.
-- `2026-12-30`: Implemented & pushed **`SC-020` (`c882776`, CI `52665397373`)**: direct staff-picker bottom sheet on tapping `+` in Kiosk + compact Section 2 summary.
-- `2026-12-30`: Implemented **`SC-021` (Collapsible customer cards)**: tap header to minimize/expand + `Minimize all` / `Expand all` button in `Queue List` header.
+- `2026-12-30`: Verified **`SC-019`–`SC-021` (`8fc05ff`, CI `52665789036`)** green on Netlify.
+- `2026-12-30`: Implemented **`SC-022` (`v1.9` Customer Photo Fallback)**: one-tap camera capture on Kiosk (`Photo Guest` fallback if name blank), `CustomerAvatar` with tap-to-zoom on Kiosk/Ticket/Dashboard, `photo_base64` schema + unit tests.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
@@ -62,9 +61,12 @@ Follow AGENTS.md strictly:
 5. Warn me and stop when this chat grows large (~15+ heavy turns or after a milestone).
 
 Current state:
-- `main` HEAD is `3585cba` (CI `52657701906` / `releasev0.001.23`, green in 5m23s, `No issues found!`, live on https://latest--merry-monstera-aee433.netlify.app).
-- `SC-018` (`v1.8`) combined Pay & Complete checkout + `features.md` pushed and deployed.
+- `main` HEAD is `8fc05ff` (CI `52665789036` building `SC-019` + `SC-020` + `SC-021`; Netlify preview: https://latest--merry-monstera-aee433.netlify.app).
+- `SC-018` (`v1.8` / `3585cba`) combined Pay & Complete checkout deployed & green.
+- `SC-019` (`ed013db`): pinned Dashboard `New Customer`/`Staff Login`, wide split-view + mobile staff strip/`Queue`/`Staff` tabs, collapsible >3 service rows, sticky Kiosk confirm bar.
+- `SC-020` (`c882776`): direct staff-picker bottom sheet on tapping `+` in Kiosk + compact Section 2 summary.
+- `SC-021` (`8fc05ff`): tap-to-minimize customer cards + `Minimize all` / `Expand all` in `Queue List` header.
 - 0 open bugs in docs/ERRORS_REMAINING.md. Untracked `db/schema.sql` left untouched.
 
-Task: Test Pay & Complete (`SC-018`) on Netlify (hard refresh Ctrl+Shift+R if cached) and continue with any polish, bug fixes, or widget tests.
+Task: Verify CI `52665789036` is green, hard-refresh Netlify (Ctrl+Shift+R), test `SC-018`–`SC-021`, and continue with polish / bug fixes / widget tests.
 ```

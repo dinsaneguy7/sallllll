@@ -1,10 +1,13 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app.dart';
 import '../../domain/models/models.dart';
 import '../../domain/services/app_controller.dart';
+import '../../domain/services/image_cache_service.dart';
 import '../../domain/services/queue_engine.dart';
 import '../../domain/services/service_tree_service.dart';
+import '../widgets/customer_avatar.dart';
 import '../widgets/service_image_thumbnail.dart';
 
 /// Touch-friendly offline Customer Kiosk (`v1.3`):
@@ -24,6 +27,9 @@ class CustomerKioskScreen extends StatefulWidget {
 
 class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   final _nameController = TextEditingController();
+  final _imagePicker = ImagePicker();
+  String? _photoBase64;
+  bool _capturingPhoto = false;
   int _mode = 0; // 0 = New Walk-In, 1 = Edit Booking
   final List<QueueServiceSelection> _selections = [];
   String? _editCustomerId;
@@ -63,7 +69,11 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   }
 
   void _hydrateFromCustomer(QueueCustomer customer) {
-    _nameController.text = customer.name;
+    _nameController.text =
+        customer.name == QueueEngine.defaultPhotoGuestName && customer.hasPhoto
+            ? ''
+            : customer.name;
+    _photoBase64 = customer.photoBase64;
     _selections
       ..clear()
       ..addAll(customer.effectiveServiceSelections.map(
@@ -81,6 +91,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
       _editCustomerId = null;
       _loadedEditCustomer = false;
       _nameController.clear();
+      _photoBase64 = null;
       _selections.clear();
       _lastTicket = null;
       _errorText = null;
@@ -96,6 +107,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
         _editCustomerId = null;
         _loadedEditCustomer = false;
         _nameController.clear();
+        _photoBase64 = null;
         _selections.clear();
       } else if (_editCustomerId != null) {
         final match = controller.queueCustomers
@@ -104,9 +116,49 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
         if (match != null) _hydrateFromCustomer(match);
       } else {
         _nameController.clear();
+        _photoBase64 = null;
         _selections.clear();
       }
     });
+  }
+
+  Future<void> _captureCustomerPhoto() async {
+    setState(() {
+      _capturingPhoto = true;
+      _errorText = null;
+    });
+    final cacheService = AppScope.read(context).imageCacheService;
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 480,
+        maxHeight: 480,
+        imageQuality: 60,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final encoded = cacheService.encodeUploadBytes(
+        bytes,
+        fileName: picked.name,
+      );
+      if (!mounted) return;
+      setState(() {
+        _photoBase64 = encoded.cachedBase64;
+        _errorText = null;
+      });
+    } on ImageCacheException catch (e) {
+      if (mounted) setState(() => _errorText = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorText =
+              'Could not open the camera. Please check camera permission or type your name instead.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _capturingPhoto = false);
+    }
   }
 
   Future<void> _onTapTreeNode({
@@ -335,6 +387,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     try {
       final customer = await controller.registerCustomer(
         name: _nameController.text,
+        photoBase64: _photoBase64,
         serviceSelections: List<QueueServiceSelection>.from(_selections),
       );
       if (!mounted) return;
@@ -371,6 +424,8 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
       final updated = await controller.updateCustomer(
         customerId: customerId,
         newName: _nameController.text,
+        photoBase64: _photoBase64,
+        clearPhoto: _photoBase64 == null,
         newSelections: List<QueueServiceSelection>.from(_selections),
       );
       if (!mounted) return;
@@ -673,29 +728,172 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
           const SizedBox(height: 14),
         ],
 
-        // Step 1: Customer Name
+        // Step 1: Customer Name OR Simple Tap-to-Capture Photo (v1.9)
         if (!isEdit || _editCustomerId != null) ...[
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    isEdit ? '1. Customer Name' : '1. Your Name',
+                    isEdit ? '1. Customer Name or Photo' : '1. Your Name or Photo',
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 10),
+                  if (_photoBase64 != null && _photoBase64!.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF5F3),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFF0F766E),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CustomerAvatar(
+                            photoBase64: _photoBase64,
+                            size: 64,
+                            borderRadius: 12,
+                            label: _nameController.text.trim().isEmpty
+                                ? QueueEngine.defaultPhotoGuestName
+                                : _nameController.text.trim(),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Photo saved',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F514B),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'No need to type your name — you can go straight to picking services.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF475550),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: _capturingPhoto
+                                          ? null
+                                          : _captureCustomerPhoto,
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.camera_alt_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Retake'),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: () =>
+                                          setState(() => _photoBase64 = null),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFFB42318),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Remove'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    FilledButton.tonalIcon(
+                      onPressed:
+                          _capturingPhoto ? null : _captureCustomerPhoto,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFEAF5F3),
+                        foregroundColor: const Color(0xFF0F514B),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 16,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: Color(0xFF99CFC6)),
+                        ),
+                      ),
+                      icon: _capturingPhoto
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2.5),
+                            )
+                          : const Icon(Icons.camera_alt_rounded, size: 26),
+                      label: Text(
+                        _capturingPhoto
+                            ? 'Opening camera...'
+                            : 'Tap to Take Photo (No typing needed)',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  const Row(
+                    children: [
+                      Expanded(child: Divider(color: Color(0xFFDCE4E0))),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'OR TYPE NAME',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF6B7772),
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                      Expanded(child: Divider(color: Color(0xFFDCE4E0))),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: _nameController,
                     textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Customer Name *',
+                    decoration: InputDecoration(
+                      labelText: (_photoBase64 != null &&
+                              _photoBase64!.isNotEmpty)
+                          ? 'Customer Name (Optional)'
+                          : 'Customer Name (Optional if photo taken)',
                       hintText: 'Enter your name',
-                      prefixIcon: Icon(Icons.person_outline_rounded),
+                      prefixIcon: const Icon(Icons.person_outline_rounded),
                     ),
                   ),
                 ],
@@ -1204,6 +1402,15 @@ class _TokenTicketCard extends StatelessWidget {
                 color: Color(0xFF0F514B),
               ),
             ),
+            if (customer.hasPhoto) ...[
+              const SizedBox(height: 8),
+              CustomerAvatar(
+                photoBase64: customer.photoBase64,
+                size: 72,
+                borderRadius: 16,
+                label: '${customer.tokenCode} • ${customer.name}',
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               customer.name,
