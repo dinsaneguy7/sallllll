@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/services/app_controller.dart';
+import '../presentation/analytics/admin_analytics_screen.dart';
 import '../presentation/auth/admin_login_screen.dart';
 import '../presentation/auth/admin_register_screen.dart';
 import '../presentation/dashboard/owner_dashboard_screen.dart';
@@ -25,6 +26,7 @@ class AppRoutes {
   static const coOwners = '/setup/co-owners';
   static const preview = '/setup/preview';
   static const dashboard = '/dashboard';
+  static const analytics = '/analytics';
   static const kiosk = '/kiosk';
   static const staffLogin = '/staff-login';
 
@@ -85,6 +87,11 @@ class AppRoutes {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const OwnerDashboardScreen(),
+        );
+      case analytics:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const AdminAnalyticsScreen(),
         );
       case kiosk:
         return MaterialPageRoute<void>(

@@ -135,6 +135,17 @@ class SetupHubScreen extends StatelessWidget {
                 if (controller.isLive) ...[
                   const SizedBox(height: 12),
                   _HubTile(
+                    icon: Icons.bar_chart_rounded,
+                    title: 'Admin Analytics & Revenue',
+                    subtitle:
+                        'Revenue totals, staff served/time stats, Performer of the Day',
+                    badgeText: 'Insights',
+                    badgeColor: const Color(0xFF0F766E),
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.analytics),
+                  ),
+                  const SizedBox(height: 12),
+                  _HubTile(
                     icon: Icons.dashboard_rounded,
                     title: 'Owner Dashboard',
                     subtitle: 'Live queue monitor & staff status grid',

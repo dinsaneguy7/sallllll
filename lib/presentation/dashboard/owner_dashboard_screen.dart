@@ -106,6 +106,23 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: controller.isLoggedIn
+                ? 'Admin Analytics & Revenue'
+                : 'Analytics (Owner PIN)',
+            onPressed: () {
+              if (controller.isLoggedIn) {
+                Navigator.pushNamed(context, AppRoutes.analytics);
+              } else {
+                Navigator.pushNamed(context, AppRoutes.login).then((_) {
+                  if (mounted && controller.isLoggedIn) {
+                    Navigator.pushNamed(context, AppRoutes.analytics);
+                  }
+                });
+              }
+            },
+            icon: const Icon(Icons.bar_chart_rounded),
+          ),
+          IconButton(
             tooltip: 'Refresh ETAs',
             onPressed: controller.tickClock,
             icon: const Icon(Icons.refresh_rounded),
