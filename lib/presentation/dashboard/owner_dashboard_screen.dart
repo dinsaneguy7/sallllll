@@ -29,6 +29,29 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   Timer? _clockTimer;
   AppController? _controller;
   int _mobileTab = 0; // 0 = Queue, 1 = Staff Status
+  final Set<String> _collapsedCustomerIds = {};
+
+  void _toggleCustomerCollapsed(String customerId) {
+    setState(() {
+      if (!_collapsedCustomerIds.add(customerId)) {
+        _collapsedCustomerIds.remove(customerId);
+      }
+    });
+  }
+
+  void _toggleAllCustomersCollapsed(List<QueueCustomer> customers) {
+    setState(() {
+      final allCollapsed = customers.isNotEmpty &&
+          customers.every((c) => _collapsedCustomerIds.contains(c.id));
+      if (allCollapsed) {
+        _collapsedCustomerIds.clear();
+      } else {
+        for (final c in customers) {
+          _collapsedCustomerIds.add(c.id);
+        }
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -140,6 +163,13 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                                     activeAndWaiting: activeAndWaiting,
                                     staffById: staffById,
                                     controller: controller,
+                                    collapsedCustomerIds: _collapsedCustomerIds,
+                                    onToggleCustomerCollapsed:
+                                        _toggleCustomerCollapsed,
+                                    onToggleAllCustomersCollapsed: () =>
+                                        _toggleAllCustomersCollapsed(
+                                      activeAndWaiting,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -223,6 +253,13 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                               activeAndWaiting: activeAndWaiting,
                               staffById: staffById,
                               controller: controller,
+                              collapsedCustomerIds: _collapsedCustomerIds,
+                              onToggleCustomerCollapsed:
+                                  _toggleCustomerCollapsed,
+                              onToggleAllCustomersCollapsed: () =>
+                                  _toggleAllCustomersCollapsed(
+                                activeAndWaiting,
+                              ),
                             )
                           else
                             _buildStaffSection(
@@ -516,15 +553,24 @@ class _QueueListPanel extends StatelessWidget {
     required this.activeAndWaiting,
     required this.staffById,
     required this.controller,
+    required this.collapsedCustomerIds,
+    required this.onToggleCustomerCollapsed,
+    required this.onToggleAllCustomersCollapsed,
   });
 
   final QueueSnapshot snapshot;
   final List<QueueCustomer> activeAndWaiting;
   final Map<String, Staff> staffById;
   final AppController controller;
+  final Set<String> collapsedCustomerIds;
+  final ValueChanged<String> onToggleCustomerCollapsed;
+  final VoidCallback onToggleAllCustomersCollapsed;
 
   @override
   Widget build(BuildContext context) {
+    final allCollapsed = activeAndWaiting.isNotEmpty &&
+        activeAndWaiting.every((c) => collapsedCustomerIds.contains(c.id));
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -550,11 +596,15 @@ class _QueueListPanel extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.queue_rounded, color: Colors.white, size: 20),
-                    SizedBox(width: 8),
-                    Text(
+                    const Icon(
+                      Icons.queue_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
                       'Queue List',
                       style: TextStyle(
                         color: Colors.white,
@@ -562,6 +612,32 @@ class _QueueListPanel extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    const Spacer(),
+                    if (activeAndWaiting.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: onToggleAllCustomersCollapsed,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                        ),
+                        icon: Icon(
+                          allCollapsed
+                              ? Icons.unfold_more_rounded
+                              : Icons.unfold_less_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          allCollapsed ? 'Expand all' : 'Minimize all',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -687,6 +763,8 @@ class _QueueListPanel extends StatelessWidget {
                   snapshot: snapshot,
                   staffById: staffById,
                   etaLabel: etaLabel,
+                  isCollapsed: collapsedCustomerIds.contains(c.id),
+                  onToggleCollapsed: () => onToggleCustomerCollapsed(c.id),
                   onStartService: (svcIndex, staffId, overrideReason) =>
                       _runAction(
                     context,
@@ -1107,6 +1185,8 @@ class _QueueRowCard extends StatelessWidget {
     required this.snapshot,
     required this.staffById,
     required this.etaLabel,
+    required this.isCollapsed,
+    required this.onToggleCollapsed,
     required this.onStartService,
     required this.onBufferService,
     required this.onResumeService,
@@ -1127,6 +1207,8 @@ class _QueueRowCard extends StatelessWidget {
   final QueueSnapshot snapshot;
   final Map<String, Staff> staffById;
   final String etaLabel;
+  final bool isCollapsed;
+  final VoidCallback onToggleCollapsed;
   final void Function(int serviceIndex, String staffId, String? overrideReason)
       onStartService;
   final ValueChanged<int> onBufferService;
@@ -1491,44 +1573,85 @@ class _QueueRowCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                customer.tokenCode,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 15,
-                  color: Color(0xFF0F514B),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  customer.name,
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onToggleCollapsed,
+            child: Row(
+              children: [
+                Text(
+                  customer.tokenCode,
                   style: const TextStyle(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                     fontSize: 15,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  badgeText,
-                  style: TextStyle(
-                    color: badgeFg,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F514B),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    customer.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: TextStyle(
+                      color: badgeFg,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  isCollapsed
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.keyboard_arrow_up_rounded,
+                  size: 20,
+                  color: const Color(0xFF52605A),
+                ),
+              ],
+            ),
           ),
+          if (isCollapsed) ...[
+            const SizedBox(height: 4),
+            Text(
+              () {
+                final doneCount = selections
+                    .where((s) => s.status == QueueStatus.done)
+                    .length;
+                final activeCount = selections
+                    .where((s) => s.status == QueueStatus.active)
+                    .length;
+                final parts = <String>[
+                  '${selections.length} ${selections.length == 1 ? 'service' : 'services'}',
+                  if (activeCount > 0) '$activeCount serving',
+                  if (doneCount > 0) '$doneCount done',
+                  if (customer.status == QueueStatus.waiting && estimate != null)
+                    '#${estimate!.queuePosition} in queue',
+                  'ETA: $etaLabel',
+                ];
+                return parts.join(' • ');
+              }(),
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF52605A),
+                fontWeight: FontWeight.w500,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ] else ...[
           const SizedBox(height: 6),
           // Per-service tracking rows (collapsible when > 3 services)
           _CollapsibleServiceList(
@@ -1924,6 +2047,7 @@ class _QueueRowCard extends StatelessWidget {
                 ),
               ],
             ),
+          ],
           ],
         ],
       ),
