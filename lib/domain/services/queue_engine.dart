@@ -1827,6 +1827,9 @@ class QueueEngine {
   Future<Staff> setStaffAttendance({
     required String staffId,
     required String status,
+    String source = 'staff',
+    String? note,
+    DateTime? now,
   }) async {
     if (status != 'in' && status != 'break' && status != 'leave') {
       throw QueueException('Invalid attendance status: $status');
@@ -1834,11 +1837,27 @@ class QueueEngine {
     final list = await _db.getStaff(includeInactive: true);
     final existing = list.where((s) => s.id == staffId).firstOrNull;
     if (existing == null) throw QueueException('Staff member not found.');
+    final ts = now ?? DateTime.now();
+    final iso = ts.toUtc().toIso8601String();
     final updated = existing.copyWith(
       attendanceStatus: status,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      updatedAt: iso,
     );
     await _db.saveStaff(updated);
+    if (existing.attendanceStatus != status) {
+      final log = AttendanceLog(
+        id: 'att_${staffId}_${ts.microsecondsSinceEpoch}',
+        businessId: existing.businessId,
+        staffId: staffId,
+        serviceDate: formatServiceDate(ts),
+        status: status,
+        previousStatus: existing.attendanceStatus,
+        recordedAt: iso,
+        source: source,
+        note: (note != null && note.trim().isNotEmpty) ? note.trim() : null,
+      );
+      await _db.saveAttendanceLog(log);
+    }
     return updated;
   }
 }

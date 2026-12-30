@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 Admin Analytics — 6 Headers + Attendance (`SC-027`)** on top of `SC-026` (`22549e2`). **0 open bugs.**
+- **Phase:** **Phase 4 Attendance Punch Logs (`SC-028` / `v1.10`)** on top of `SC-027` (`eeac3d0`, CI `52678457047` green). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
-- **Schema Version:** `v1.9` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers.photo_base64` for tap-to-capture guest photos on top of `v1.8` payment snapshot fields).
+- **Schema Version:** `v1.10` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds `kk_attendance_logs` on top of `v1.9`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md) | [features.md](../features.md).
 - **Deferred Scope:** Staff payments/payroll, commissions, formal receipts, cloud sync, face recognition/biometrics. (Admin revenue/staff analytics implemented in `SC-025`.)
 - **Errors Status:** **0 open bugs.** `E-016`, `E-017` (`FIX-006` / `1eaf1fe`), and `E-018` (`FIX-007` / `39dd4cf`, pending live user re-test on Netlify) recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Commit & push `SC-027` to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), verify green, then hard-refresh `https://latest--merry-monstera-aee433.netlify.app` and test all 6 analytics headers.
+- **Next Step:** Commit & push `SC-028`, verify CI green, then align on **Online Cloud Sync** architecture (Supabase vs Firebase vs custom API) per user answer.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -41,7 +41,7 @@
 | `lib/presentation/analytics/admin_analytics_screen.dart` | Owner PIN-gated Admin Analytics dashboard (`/analytics`): KPIs, Performer card, trend bar chart, payment breakdown, staff leaderboard, top services, operational insights |
 | `lib/presentation/dashboard/owner_dashboard_screen.dart` | Top rounded Queue List panel (all service/staff lines + `Edit` button), live counts, `New Customer` + `Staff Login` buttons, PIN-gated Analytics & Setup Hub icons, 2-column Staff Status grid |
 | `lib/presentation/staff/staff_{login,status}_screen.dart` | Offline Staff ID + password login and self-service `in` / `break` / `leave` status screen |
-| `test/*_test.dart` (9 files) | `pin_hasher`, `auth_service`, `service_tree_service`, `staff_permissions`, `staff_auth`, `readiness_service`, `image_cache_service`, `queue_engine`, `analytics_service` |
+| `test/*_test.dart` (10 files) | `pin_hasher`, `auth_service`, `service_tree_service`, `staff_permissions`, `staff_auth`, `readiness_service`, `image_cache_service`, `queue_engine`, `analytics_service`, `attendance_log` |
 
 ## Session Memory (Rolling, max 5 bullets)
 - `2026-12-22`: Verified **`SC-017` (`v1.7` / `3701e46`, CI `50956879691`, `releasev0.001.20`)** green (32 tests passed, Netlify live): same hands-on staff can start multiple services on the same customer.
@@ -54,7 +54,8 @@
 - `2026-12-30`: Verified **`SC-024` (`cc7d2d5`, CI `52673507831`)** green: checkout charges **only completed (`done`) services** (`completedOnly: true`) + **`Cancel Remaining`** dialog.
 - `2026-12-30`: Implemented & verified **`SC-025` (`8dac990`, CI `52676905692`)** green: offline-first **Admin Analytics Dashboard** (`/analytics`).
 - `2026-12-30`: Implemented **`SC-026` (`22549e2`)** micro-level tables & graphs.
-- `2026-12-30`: Implemented **`SC-027`**: Split `/analytics` into **6 headers** (**Overview**, **Revenue**, **Staff**, **Attendance**, **Services**, **Micro**) with Revenue Ledger table + live/derived **Attendance & Utilization** tab.
+- `2026-12-30`: Verified **`SC-027` (`eeac3d0`, CI `52678457047`)** green: 6 analytics headers (**Overview**, **Revenue**, **Staff**, **Attendance**, **Services**, **Micro**).
+- `2026-12-30`: Implemented **`SC-028` (`v1.10`)**: Historical **Attendance Punch Logs** (`kk_attendance_logs`) with true Clock In / Break Total / Last Leave / Punch Log table & `test/attendance_log_test.dart`.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text

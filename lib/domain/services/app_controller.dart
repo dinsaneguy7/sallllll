@@ -39,6 +39,7 @@ class AppController extends ChangeNotifier {
   List<ServiceNodeImage> serviceNodeImages = [];
   List<StaffServicePermission> permissions = [];
   List<QueueCustomer> queueCustomers = [];
+  List<AttendanceLog> attendanceLogs = [];
   String? currentOwnerId;
 
   String get businessId => business?.id ?? _pendingBusinessId;
@@ -106,6 +107,7 @@ class AppController extends ChangeNotifier {
     serviceNodeImages = await db.getServiceNodeImages();
     permissions = await db.getPermissions();
     queueCustomers = await db.getQueueCustomers();
+    attendanceLogs = await db.getAttendanceLogs();
     notifyListeners();
   }
 
@@ -649,10 +651,16 @@ class AppController extends ChangeNotifier {
   Future<Staff> setStaffAttendance({
     required String staffId,
     required String status,
+    String? source,
+    String? note,
+    DateTime? now,
   }) async {
     final updated = await queueEngine.setStaffAttendance(
       staffId: staffId,
       status: status,
+      source: source ?? (currentOwnerId != null ? 'owner' : 'staff'),
+      note: note,
+      now: now,
     );
     await refresh();
     return updated;

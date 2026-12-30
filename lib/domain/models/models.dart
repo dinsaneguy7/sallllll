@@ -634,6 +634,58 @@ class DailyCounter {
       );
 }
 
+/// Immutable attendance punch event recorded whenever a staff member switches
+/// between `in` (clock-in / return from break), `break`, and `leave` (`v1.10`).
+class AttendanceLog {
+  const AttendanceLog({
+    required this.id,
+    required this.businessId,
+    required this.staffId,
+    required this.serviceDate,
+    required this.status,
+    this.previousStatus,
+    required this.recordedAt,
+    this.source = 'staff',
+    this.note,
+  });
+
+  final String id;
+  final String businessId;
+  final String staffId;
+  final String serviceDate;
+  /// `'in' | 'break' | 'leave'`
+  final String status;
+  final String? previousStatus;
+  final String recordedAt;
+  /// `'staff' | 'owner' | 'system'`
+  final String source;
+  final String? note;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'business_id': businessId,
+        'staff_id': staffId,
+        'service_date': serviceDate,
+        'status': status,
+        'previous_status': previousStatus,
+        'recorded_at': recordedAt,
+        'source': source,
+        'note': note,
+      };
+
+  factory AttendanceLog.fromJson(Map<String, dynamic> map) => AttendanceLog(
+        id: map['id'] as String,
+        businessId: map['business_id'] as String,
+        staffId: map['staff_id'] as String,
+        serviceDate: map['service_date'] as String,
+        status: (map['status'] as String?) ?? 'in',
+        previousStatus: map['previous_status'] as String?,
+        recordedAt: map['recorded_at'] as String,
+        source: (map['source'] as String?) ?? 'staff',
+        note: map['note'] as String?,
+      );
+}
+
 /// A single bookable leaf service selected by a walk-in customer, along with
 /// its own optional preferred staff member (`null` = Anyone / Fastest),
 /// individual start/buffer/complete lifecycle, and preferred-staff override audit (`v1.5`).

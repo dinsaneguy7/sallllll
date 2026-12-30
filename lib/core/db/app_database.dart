@@ -38,6 +38,12 @@ abstract class AppDatabase {
   Future<void> saveQueueCustomer(QueueCustomer customer);
   Future<void> saveQueueCustomers(List<QueueCustomer> customers);
 
+  Future<List<AttendanceLog>> getAttendanceLogs({
+    String? staffId,
+    String? serviceDate,
+  });
+  Future<void> saveAttendanceLog(AttendanceLog log);
+
   Future<void> clearAll();
 }
 
@@ -51,6 +57,7 @@ class InMemoryDatabase implements AppDatabase {
   final List<StaffServicePermission> _permissions = [];
   final Map<String, DailyCounter> _dailyCounters = {};
   final Map<String, QueueCustomer> _queueCustomers = {};
+  final List<AttendanceLog> _attendanceLogs = [];
 
   @override
   Future<Business?> getBusiness() async => _business;
@@ -194,6 +201,28 @@ class InMemoryDatabase implements AppDatabase {
   }
 
   @override
+  Future<List<AttendanceLog>> getAttendanceLogs({
+    String? staffId,
+    String? serviceDate,
+  }) async {
+    final list = _attendanceLogs
+        .where(
+          (l) =>
+              (staffId == null || l.staffId == staffId) &&
+              (serviceDate == null || l.serviceDate == serviceDate),
+        )
+        .toList()
+      ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+    return list;
+  }
+
+  @override
+  Future<void> saveAttendanceLog(AttendanceLog log) async {
+    _attendanceLogs.removeWhere((l) => l.id == log.id);
+    _attendanceLogs.add(log);
+  }
+
+  @override
   Future<void> clearAll() async {
     _business = null;
     _owners.clear();
@@ -203,5 +232,6 @@ class InMemoryDatabase implements AppDatabase {
     _permissions.clear();
     _dailyCounters.clear();
     _queueCustomers.clear();
+    _attendanceLogs.clear();
   }
 }

@@ -6,7 +6,7 @@ import '../../domain/models/models.dart';
 import 'app_database.dart';
 
 /// Offline cross-platform persistence adapter backed by SharedPreferences
-/// (Android SharedPreferences / Web localStorage), structured as schema v1.9
+/// (Android SharedPreferences / Web localStorage), structured as schema v1.10
 /// JSON tables. Zero WASM/FFI setup needed.
 class LocalDatabase implements AppDatabase {
   LocalDatabase._(this._prefs);
@@ -22,10 +22,11 @@ class LocalDatabase implements AppDatabase {
   static const _kPermissions = 'kk_staff_service_permissions';
   static const _kDailyCounters = 'kk_daily_counters';
   static const _kQueueCustomers = 'kk_queue_customers';
+  static const _kAttendanceLogs = 'kk_attendance_logs';
 
   static Future<LocalDatabase> open() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kSchemaVersion, '1.9.0');
+    await prefs.setString(_kSchemaVersion, '1.10.0');
     return LocalDatabase._(prefs);
   }
 
@@ -259,6 +260,35 @@ class LocalDatabase implements AppDatabase {
   }
 
   @override
+  Future<List<AttendanceLog>> getAttendanceLogs({
+    String? staffId,
+    String? serviceDate,
+  }) async {
+    final list = _readList(_kAttendanceLogs)
+        .map(AttendanceLog.fromJson)
+        .where(
+          (l) =>
+              (staffId == null || l.staffId == staffId) &&
+              (serviceDate == null || l.serviceDate == serviceDate),
+        )
+        .toList()
+      ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+    return list;
+  }
+
+  @override
+  Future<void> saveAttendanceLog(AttendanceLog log) async {
+    final rows = _readList(_kAttendanceLogs);
+    final idx = rows.indexWhere((r) => r['id'] == log.id);
+    if (idx >= 0) {
+      rows[idx] = log.toJson();
+    } else {
+      rows.add(log.toJson());
+    }
+    await _writeList(_kAttendanceLogs, rows);
+  }
+
+  @override
   Future<void> clearAll() async {
     await _prefs.remove(_kBusiness);
     await _prefs.remove(_kOwners);
@@ -268,5 +298,6 @@ class LocalDatabase implements AppDatabase {
     await _prefs.remove(_kPermissions);
     await _prefs.remove(_kDailyCounters);
     await _prefs.remove(_kQueueCustomers);
+    await _prefs.remove(_kAttendanceLogs);
   }
 }

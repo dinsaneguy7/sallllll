@@ -247,6 +247,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                   _buildAttendanceTab(
                     report: report,
                     staffList: controller.staffList,
+                    attendanceLogs: controller.attendanceLogs,
                     business: controller.business,
                   ),
                 ] else if (_activeTab == 4) ...[
@@ -1095,6 +1096,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
   Widget _buildAttendanceTab({
     required AnalyticsReport report,
     required List<Staff> staffList,
+    required List<AttendanceLog> attendanceLogs,
     required Business? business,
   }) {
     var inCount = 0;
@@ -1110,12 +1112,69 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
       }
     }
 
-    // Derive per-staff attendance activity from completed execution logs.
+    final staffById = {for (final s in staffList) s.id: s};
+    final filteredPunches = attendanceLogs.where((log) {
+      if (report.startDate != null &&
+          log.serviceDate.compareTo(report.startDate!) < 0) {
+        return false;
+      }
+      return log.serviceDate.compareTo(report.endDate) <= 0;
+    }).toList()
+      ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+
+    DateTime? parseLocal(String raw) {
+      try {
+        return DateTime.parse(raw).toLocal();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // Derive per-staff attendance activity + true punch timestamps.
     final rows = staffList.map((staff) {
       final logs = report.executionLogs
           .where((l) => l.staffId == staff.id)
           .toList();
-      final daysActive = logs.map((l) => l.serviceDate).toSet().length;
+      final punches = filteredPunches
+          .where((p) => p.staffId == staff.id)
+          .toList()
+        ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+
+      final daysActive = {
+        ...logs.map((l) => l.serviceDate),
+        ...punches.map((p) => p.serviceDate),
+      }.length;
+
+      DateTime? firstClockIn;
+      DateTime? lastLeave;
+      double totalBreakMinutes = 0;
+      DateTime? openBreakStart;
+      for (final p in punches) {
+        final ts = parseLocal(p.recordedAt);
+        if (ts == null) continue;
+        if (p.status == 'in' && firstClockIn == null) {
+          firstClockIn = ts;
+        }
+        if (p.status == 'leave') {
+          lastLeave = ts;
+        }
+        if (p.status == 'break') {
+          openBreakStart ??= ts;
+        } else if (openBreakStart != null) {
+          final diff = ts.difference(openBreakStart).inSeconds / 60.0;
+          if (diff > 0 && diff <= 720) {
+            totalBreakMinutes += diff;
+          }
+          openBreakStart = null;
+        }
+      }
+      // If currently on break today, count elapsed break time up to now.
+      if (openBreakStart != null && report.range == AnalyticsRange.today) {
+        final diff = DateTime.now().difference(openBreakStart).inSeconds / 60.0;
+        if (diff > 0 && diff <= 720) {
+          totalBreakMinutes += diff;
+        }
+      }
 
       DateTime? firstStart;
       DateTime? lastEnd;
@@ -1156,6 +1215,10 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
         staff: staff,
         shiftText: shiftText,
         daysActive: daysActive,
+        punchCount: punches.length,
+        firstClockIn: firstClockIn,
+        lastLeave: lastLeave,
+        totalBreakMinutes: totalBreakMinutes,
         servicesCount: logs.length,
         firstStart: firstStart,
         lastEnd: lastEnd,
@@ -1257,6 +1320,10 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                         DataColumn(label: Text('Live Status')),
                         DataColumn(label: Text('Shift')),
                         DataColumn(label: Text('Days Active'), numeric: true),
+                        DataColumn(label: Text('Punches'), numeric: true),
+                        DataColumn(label: Text('Clock In')),
+                        DataColumn(label: Text('Break Total')),
+                        DataColumn(label: Text('Last Leave')),
                         DataColumn(label: Text('Services'), numeric: true),
                         DataColumn(label: Text('First Start')),
                         DataColumn(label: Text('Last End')),
@@ -1285,6 +1352,16 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                               ),
                               DataCell(Text(r.shiftText)),
                               DataCell(Text('${r.daysActive}')),
+                              DataCell(Text('${r.punchCount}')),
+                              DataCell(Text(_formatClock(r.firstClockIn))),
+                              DataCell(
+                                Text(
+                                  r.totalBreakMinutes > 0
+                                      ? _formatDuration(r.totalBreakMinutes)
+                                      : '—',
+                                ),
+                              ),
+                              DataCell(Text(_formatClock(r.lastLeave))),
                               DataCell(Text('${r.servicesCount}')),
                               DataCell(Text(_formatClock(r.firstStart))),
                               DataCell(Text(_formatClock(r.lastEnd))),
@@ -1321,13 +1398,111 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                   ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Note: Attendance status shows each staff member\'s live In/Break/Leave state. First Start / Last End / Idle Gap are derived from actual completed services. Dedicated historical clock-in/break punch logs are not stored yet.',
+                  'Historical clock-in / break / leave punch logs are recorded automatically whenever a staff member or owner changes attendance status (schema v1.10).',
                   style: TextStyle(
                     fontSize: 11,
                     color: Color(0xFF66756F),
                     fontStyle: FontStyle.italic,
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Historical Attendance Punch Log Table
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Attendance Punch Log (${filteredPunches.length})',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Exact timestamped clock-in, break, and leave transitions recorded in this period',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+                ),
+                const SizedBox(height: 12),
+                if (filteredPunches.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Center(
+                      child: Text(
+                        'No attendance punches recorded in this period yet.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowColor: WidgetStateProperty.all(
+                        const Color(0xFFF2F6F4),
+                      ),
+                      columnSpacing: 16,
+                      columns: const [
+                        DataColumn(label: Text('Date')),
+                        DataColumn(label: Text('Time')),
+                        DataColumn(label: Text('Staff')),
+                        DataColumn(label: Text('Previous')),
+                        DataColumn(label: Text('New Status')),
+                        DataColumn(label: Text('Source')),
+                        DataColumn(label: Text('Note')),
+                      ],
+                      rows: [
+                        for (final p in filteredPunches)
+                          DataRow(
+                            cells: [
+                              DataCell(Text(p.serviceDate)),
+                              DataCell(
+                                Text(
+                                  _formatClock(parseLocal(p.recordedAt)),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  staffById[p.staffId]?.name ?? p.staffId,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  p.previousStatus?.toUpperCase() ?? '—',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Color(0xFF66756F),
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                _AttendanceStatusBadge(status: p.status),
+                              ),
+                              DataCell(
+                                Text(
+                                  p.source,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              DataCell(Text(p.note ?? '—')),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
