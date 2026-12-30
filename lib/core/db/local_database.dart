@@ -25,7 +25,7 @@ class LocalDatabase implements AppDatabase {
 
   static Future<LocalDatabase> open() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kSchemaVersion, '1.7.0');
+    await prefs.setString(_kSchemaVersion, '1.8.0');
     return LocalDatabase._(prefs);
   }
 

@@ -470,6 +470,26 @@ class AppController extends ChangeNotifier {
     return updated;
   }
 
+  Future<QueueCustomer> payAndCompleteCustomer({
+    required String customerId,
+    DiscountType discountType = DiscountType.none,
+    double discountValue = 0,
+    PaymentMethod paymentMethod = PaymentMethod.cash,
+    String? paymentNote,
+    DateTime? now,
+  }) async {
+    final updated = await queueEngine.payAndCompleteCustomer(
+      customerId: customerId,
+      discountType: discountType,
+      discountValue: discountValue,
+      paymentMethod: paymentMethod,
+      paymentNote: paymentNote,
+      now: now,
+    );
+    await refresh();
+    return updated;
+  }
+
   Future<QueueCustomer> undoServiceStart({
     required String customerId,
     required int serviceIndex,

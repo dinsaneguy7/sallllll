@@ -384,6 +384,11 @@ class _QueueListPanel extends StatelessWidget {
                     _CountPill(label: 'Waiting', count: snapshot.waitingCount),
                     if (snapshot.holdCount > 0)
                       _CountPill(label: 'Hold', count: snapshot.holdCount),
+                    if (snapshot.unpaidDoneCustomers.isNotEmpty)
+                      _CountPill(
+                        label: 'Unpaid',
+                        count: snapshot.unpaidDoneCustomers.length,
+                      ),
                     _CountPill(label: 'Done', count: snapshot.doneCount),
                     _CountPill(label: 'Left', count: snapshot.leftCount),
                   ],
@@ -517,12 +522,35 @@ class _QueueListPanel extends StatelessWidget {
                       serviceIndex: svcIndex,
                     ),
                   ),
-                  onDoneService: (svcIndex) => _runAction(
+                  onDoneService: (svcIndex) async {
+                    try {
+                      final updated = await controller.completeServiceSelection(
+                        customerId: c.id,
+                        serviceIndex: svcIndex,
+                      );
+                      if (context.mounted &&
+                          updated.status == QueueStatus.done &&
+                          updated.paymentStatus == PaymentStatus.unpaid) {
+                        await _openPayAndCompleteDialog(
+                          context,
+                          controller: controller,
+                          customer: updated,
+                          staffById: staffById,
+                        );
+                      }
+                    } on QueueException catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.message)),
+                        );
+                      }
+                    }
+                  },
+                  onPayAndComplete: () => _openPayAndCompleteDialog(
                     context,
-                    () => controller.completeServiceSelection(
-                      customerId: c.id,
-                      serviceIndex: svcIndex,
-                    ),
+                    controller: controller,
+                    customer: c,
+                    staffById: staffById,
                   ),
                   onUndoService: (svcIndex, reason) => _runAction(
                     context,
@@ -580,6 +608,86 @@ class _QueueListPanel extends StatelessWidget {
                 );
               },
             ),
+          if (snapshot.unpaidDoneCustomers.isNotEmpty) ...[
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Text(
+                'Ready to Pay (Combined Services)',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF0F766E),
+                ),
+              ),
+            ),
+            for (final uc in snapshot.unpaidDoneCustomers)
+              Builder(builder: (_) {
+                final subtotal = QueueEngine.computeCustomerSubtotal(
+                  customer: uc,
+                  allNodes: controller.serviceNodes,
+                );
+                final svcCount = uc.effectiveServiceSelections.length;
+                return Container(
+                  margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDFA),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF99F6E4)),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        uc.tokenCode,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F514B),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              uc.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '$svcCount service${svcCount == 1 ? '' : 's'} • Subtotal $subtotal',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF475550),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => _openPayAndCompleteDialog(
+                          context,
+                          controller: controller,
+                          customer: uc,
+                          staffById: staffById,
+                        ),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.payments_outlined, size: 16),
+                        label: const Text('Pay Now'),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
           if (snapshot.onHoldCustomers.isNotEmpty) ...[
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
@@ -640,7 +748,62 @@ class _QueueListPanel extends StatelessWidget {
                 ),
               ),
           ],
+          if (snapshot.paidTodayCustomers.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: const BoxDecoration(
+                color: Color(0xFFF9FBFA),
+                borderRadius:
+                    BorderRadius.vertical(bottom: Radius.circular(23)),
+                border: Border(
+                  top: BorderSide(color: Color(0xFFE2E8E5)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.verified_rounded,
+                    size: 16,
+                    color: Color(0xFF067647),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Paid today: ${snapshot.paidTodayCustomers.length}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF33413C),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    'Collected: ${snapshot.paidTodayTotal}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF067647),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openPayAndCompleteDialog(
+    BuildContext context, {
+    required AppController controller,
+    required QueueCustomer customer,
+    required Map<String, Staff> staffById,
+  }) async {
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => _PayAndCompleteDialog(
+        controller: controller,
+        customer: customer,
+        staffById: staffById,
       ),
     );
   }
@@ -699,6 +862,7 @@ class _QueueRowCard extends StatelessWidget {
     required this.onBufferService,
     required this.onResumeService,
     required this.onDoneService,
+    required this.onPayAndComplete,
     required this.onUndoService,
     required this.onHandoffService,
     required this.onAddService,
@@ -719,6 +883,7 @@ class _QueueRowCard extends StatelessWidget {
   final ValueChanged<int> onBufferService;
   final ValueChanged<int> onResumeService;
   final ValueChanged<int> onDoneService;
+  final VoidCallback onPayAndComplete;
   final void Function(int serviceIndex, String reason) onUndoService;
   final void Function(int serviceIndex, String newStaffId, String ownerPin)
       onHandoffService;
@@ -1488,6 +1653,11 @@ class _QueueRowCard extends StatelessWidget {
               spacing: 8,
               runSpacing: 6,
               children: [
+                FilledButton.icon(
+                  onPressed: onPayAndComplete,
+                  icon: const Icon(Icons.payments_outlined, size: 16),
+                  label: const Text('Pay & Complete'),
+                ),
                 OutlinedButton.icon(
                   onPressed: () => _showAddServiceDialog(context),
                   icon: const Icon(Icons.add_rounded, size: 16),
@@ -2085,6 +2255,439 @@ class _OverrideReasonsDialogState extends State<_OverrideReasonsDialog> {
             if (context.mounted) Navigator.pop(context);
           },
           child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PayAndCompleteDialog extends StatefulWidget {
+  const _PayAndCompleteDialog({
+    required this.controller,
+    required this.customer,
+    required this.staffById,
+  });
+
+  final AppController controller;
+  final QueueCustomer customer;
+  final Map<String, Staff> staffById;
+
+  @override
+  State<_PayAndCompleteDialog> createState() => _PayAndCompleteDialogState();
+}
+
+class _PayAndCompleteDialogState extends State<_PayAndCompleteDialog> {
+  final _valueCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+
+  DiscountType _discountType = DiscountType.none;
+  PaymentMethod _paymentMethod = PaymentMethod.cash;
+  String? _errorText;
+  bool _saving = false;
+
+  late final int _subtotal;
+
+  @override
+  void initState() {
+    super.initState();
+    _subtotal = QueueEngine.computeCustomerSubtotal(
+      customer: widget.customer,
+      allNodes: widget.controller.serviceNodes,
+    );
+  }
+
+  @override
+  void dispose() {
+    _valueCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  PricingBreakdown _currentBreakdown() {
+    final parsed = double.tryParse(_valueCtrl.text.trim()) ?? 0;
+    return QueueEngine.computePricingBreakdown(
+      subtotalAmount: _subtotal,
+      discountType: _discountType,
+      discountValue: parsed,
+    );
+  }
+
+  Future<void> _submit() async {
+    final rawVal = _valueCtrl.text.trim();
+    double value = 0;
+    if (_discountType != DiscountType.none) {
+      if (rawVal.isEmpty) {
+        setState(() {
+          _errorText = switch (_discountType) {
+            DiscountType.fixed => 'Enter a discount amount.',
+            DiscountType.percent => 'Enter a discount percentage (0–100).',
+            DiscountType.custom => 'Enter the custom total amount.',
+            DiscountType.none => null,
+          };
+        });
+        return;
+      }
+      final parsed = double.tryParse(rawVal);
+      if (parsed == null || !parsed.isFinite || parsed < 0) {
+        setState(() => _errorText = 'Enter a valid non-negative number.');
+        return;
+      }
+      if (_discountType == DiscountType.percent && parsed > 100) {
+        setState(() => _errorText = 'Percentage cannot exceed 100%.');
+        return;
+      }
+      value = parsed;
+    }
+
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+
+    try {
+      await widget.controller.payAndCompleteCustomer(
+        customerId: widget.customer.id,
+        discountType: _discountType,
+        discountValue: value,
+        paymentMethod: _paymentMethod,
+        paymentNote: _noteCtrl.text.trim(),
+      );
+      if (mounted) Navigator.pop(context, true);
+    } on QueueException catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _errorText = e.message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selections = widget.customer.effectiveServiceSelections;
+    final breakdown = _currentBreakdown();
+    final hasIncompleteServices =
+        selections.any((s) => s.status != QueueStatus.done);
+
+    return AlertDialog(
+      title: Text('Pay & Complete • ${widget.customer.tokenCode}'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.customer.name,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Single combined payment for all ${selections.length} service${selections.length == 1 ? '' : 's'}.',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: Color(0xFF475550),
+                ),
+              ),
+              if (hasIncompleteServices) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3E2),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFF59E0B)),
+                  ),
+                  child: const Text(
+                    'Remaining services will be marked Done when paid.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF92400E),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF9FBFA),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8E5)),
+                ),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < selections.length; i++) ...[
+                      Builder(builder: (_) {
+                        final sel = selections[i];
+                        final node = widget.controller.serviceNodes
+                            .where((n) => n.id == sel.serviceNodeId)
+                            .firstOrNull;
+                        final price = node == null
+                            ? 0
+                            : (ServiceTreeService.effectivePrice(
+                                    widget.controller.serviceNodes,
+                                    node,
+                                  ) ??
+                                0);
+                        final path = ServiceTreeService.fullPath(
+                          widget.controller.serviceNodes,
+                          sel.serviceNodeId,
+                        );
+                        final staffId =
+                            sel.assignedStaffId ?? sel.preferredStaffId;
+                        final staffName = staffId != null
+                            ? widget.staffById[staffId]?.name
+                            : null;
+                        return Padding(
+                          padding: EdgeInsets.only(
+                            bottom: i == selections.length - 1 ? 0 : 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      path,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (staffName != null)
+                                      Text(
+                                        staffName,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Color(0xFF6B7280),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '$price',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Pricing Adjustment',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: const Text('No Discount'),
+                    selected: _discountType == DiscountType.none,
+                    onSelected: (_) => setState(() {
+                      _discountType = DiscountType.none;
+                      _valueCtrl.clear();
+                      _errorText = null;
+                    }),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Fixed Off'),
+                    selected: _discountType == DiscountType.fixed,
+                    onSelected: (_) => setState(() {
+                      _discountType = DiscountType.fixed;
+                      _valueCtrl.clear();
+                      _errorText = null;
+                    }),
+                  ),
+                  ChoiceChip(
+                    label: const Text('% Off'),
+                    selected: _discountType == DiscountType.percent,
+                    onSelected: (_) => setState(() {
+                      _discountType = DiscountType.percent;
+                      _valueCtrl.clear();
+                      _errorText = null;
+                    }),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Custom Total'),
+                    selected: _discountType == DiscountType.custom,
+                    onSelected: (_) => setState(() {
+                      _discountType = DiscountType.custom;
+                      _valueCtrl.text = '$_subtotal';
+                      _errorText = null;
+                    }),
+                  ),
+                ],
+              ),
+              if (_discountType != DiscountType.none) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _valueCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: switch (_discountType) {
+                      DiscountType.fixed => 'Discount amount off',
+                      DiscountType.percent => 'Discount % (0–100)',
+                      DiscountType.custom => 'Custom total amount',
+                      DiscountType.none => '',
+                    },
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() => _errorText = null),
+                ),
+              ],
+              const SizedBox(height: 14),
+              const Text(
+                'Payment Method',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final m in PaymentMethod.values)
+                    ChoiceChip(
+                      label: Text(m.label),
+                      selected: _paymentMethod == m,
+                      onSelected: (_) => setState(() => _paymentMethod = m),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Note (optional — e.g. discount reason)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDFA),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF0F766E)),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Subtotal',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                        Text(
+                          '${breakdown.subtotalAmount}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (breakdown.discountAmount != 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            breakdown.discountAmount > 0
+                                ? 'Discount'
+                                : 'Custom adjustment',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          Text(
+                            breakdown.discountAmount > 0
+                                ? '-${breakdown.discountAmount}'
+                                : '+${breakdown.discountAmount.abs()}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: breakdown.discountAmount > 0
+                                  ? const Color(0xFF067647)
+                                  : const Color(0xFFB54708),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const Divider(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Total to Pay',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F514B),
+                          ),
+                        ),
+                        Text(
+                          '${breakdown.finalAmount}',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F514B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (_errorText != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _errorText!,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFFB42318),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+          child: const Text('Pay Later'),
+        ),
+        FilledButton.icon(
+          onPressed: _saving ? null : _submit,
+          icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+          label: Text(
+            _saving ? 'Saving…' : 'Mark Paid (${breakdown.finalAmount})',
+          ),
         ),
       ],
     );

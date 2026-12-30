@@ -941,4 +941,164 @@ void main() {
     expect(sels[4].overrideReason, 'Customer requested switch');
     expect(sels[4].overrideOriginalStaffId, staffB.id);
   });
+
+  test('v1.8: computePricingBreakdown handles none, fixed, percent, and custom', () {
+    final none = QueueEngine.computePricingBreakdown(
+      subtotalAmount: 1000,
+      discountType: DiscountType.none,
+    );
+    expect(none.finalAmount, 1000);
+    expect(none.discountAmount, 0);
+
+    final fixed = QueueEngine.computePricingBreakdown(
+      subtotalAmount: 1000,
+      discountType: DiscountType.fixed,
+      discountValue: 150,
+    );
+    expect(fixed.finalAmount, 850);
+    expect(fixed.discountAmount, 150);
+
+    final clampedFixed = QueueEngine.computePricingBreakdown(
+      subtotalAmount: 200,
+      discountType: DiscountType.fixed,
+      discountValue: 500,
+    );
+    expect(clampedFixed.finalAmount, 0);
+    expect(clampedFixed.discountAmount, 200);
+
+    final pct = QueueEngine.computePricingBreakdown(
+      subtotalAmount: 1000,
+      discountType: DiscountType.percent,
+      discountValue: 12.5,
+    );
+    expect(pct.discountAmount, 125);
+    expect(pct.finalAmount, 875);
+
+    final customLower = QueueEngine.computePricingBreakdown(
+      subtotalAmount: 1000,
+      discountType: DiscountType.custom,
+      discountValue: 750,
+    );
+    expect(customLower.finalAmount, 750);
+    expect(customLower.discountAmount, 250);
+
+    final customHigher = QueueEngine.computePricingBreakdown(
+      subtotalAmount: 1000,
+      discountType: DiscountType.custom,
+      discountValue: 1200,
+    );
+    expect(customHigher.finalAmount, 1200);
+    expect(customHigher.discountAmount, -200);
+  });
+
+  test('v1.8: payAndCompleteCustomer settles all services in one combined bill', () async {
+    final db = InMemoryDatabase();
+    final controller = await AppController.initialize(db);
+    await controller.registerOwner(
+      name: 'Owner',
+      phone: '9800000001',
+      address: 'Main',
+      pin: '1234',
+      confirmPin: '1234',
+      servesCustomers: false,
+    );
+    await controller.saveBusiness(
+      name: 'Shop',
+      location: 'Center',
+      phone: '9800000000',
+      openTime: '09:00',
+      closeTime: '20:00',
+      offDays: const [],
+    );
+    final cut = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Haircut',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 400,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 20,
+    );
+    final shave = await controller.saveServiceNode(
+      parentId: null,
+      name: 'Shave',
+      hasChildren: false,
+      samePrice: false,
+      ownPrice: 200,
+      timeType: ServiceTimeType.fixed,
+      durationMin: 15,
+    );
+    final staff = await controller.saveStaff(
+      name: 'Ravi',
+      phone: '9800000011',
+      providesAll: true,
+    );
+    await controller.goLive(ownerId: controller.owners.first.id, pin: '1234');
+
+    final cust = await controller.registerCustomer(
+      name: 'Aarav',
+      serviceSelections: [
+        QueueServiceSelection(serviceNodeId: cut.id, preferredStaffId: staff.id),
+        QueueServiceSelection(serviceNodeId: shave.id, preferredStaffId: staff.id),
+      ],
+      now: monday10am,
+    );
+    expect(
+      QueueEngine.computeCustomerSubtotal(
+        customer: cust,
+        allNodes: controller.serviceNodes,
+      ),
+      600,
+    );
+
+    await controller.startServiceSelection(
+      customerId: cust.id,
+      serviceIndex: 0,
+      staffId: staff.id,
+      now: monday10am,
+    );
+
+    // Pay & complete once for both services with 10% off via QR
+    final paid = await controller.payAndCompleteCustomer(
+      customerId: cust.id,
+      discountType: DiscountType.percent,
+      discountValue: 10,
+      paymentMethod: PaymentMethod.qr,
+      paymentNote: 'Combo discount',
+      now: monday10am.add(const Duration(minutes: 25)),
+    );
+
+    expect(paid.status, QueueStatus.done);
+    expect(paid.paymentStatus, PaymentStatus.paid);
+    expect(
+      paid.effectiveServiceSelections.every((s) => s.status == QueueStatus.done),
+      isTrue,
+    );
+    expect(paid.subtotalAmount, 600);
+    expect(paid.discountAmount, 60);
+    expect(paid.finalAmount, 540);
+    expect(paid.paymentMethod, PaymentMethod.qr);
+    expect(paid.paymentNote, 'Combo discount');
+    expect(paid.actionLogs.last, contains('Paid 540 via QR / Online'));
+
+    // Snapshot tracks paid today total & excludes from unpaid list
+    final snap = controller.queueSnapshot(monday10am.add(const Duration(minutes: 30)));
+    expect(snap.unpaidDoneCustomers, isEmpty);
+    expect(snap.paidTodayCustomers.length, 1);
+    expect(snap.paidTodayTotal, 540);
+
+    // Double payment is blocked
+    await expectLater(
+      () => controller.payAndCompleteCustomer(
+        customerId: cust.id,
+        now: monday10am.add(const Duration(minutes: 31)),
+      ),
+      throwsA(isA<QueueException>()),
+    );
+
+    // Legacy done JSON without payment_status defaults to paid
+    final legacyJson = paid.toJson()..remove('payment_status');
+    final restored = QueueCustomer.fromJson(legacyJson);
+    expect(restored.paymentStatus, PaymentStatus.paid);
+  });
 }

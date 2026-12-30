@@ -735,6 +735,85 @@ class QueueServiceSelection {
   }
 }
 
+enum PaymentStatus { unpaid, paid }
+
+extension PaymentStatusCodec on PaymentStatus {
+  String get dbValue => switch (this) {
+        PaymentStatus.unpaid => 'unpaid',
+        PaymentStatus.paid => 'paid',
+      };
+
+  static PaymentStatus fromDb(String? raw, {QueueStatus? customerStatus}) {
+    if (raw == 'paid') return PaymentStatus.paid;
+    if (raw == 'unpaid') return PaymentStatus.unpaid;
+    // Backwards compatibility: legacy `done` records without `payment_status`
+    // are treated as already settled so they don't flood "Ready to Pay".
+    return customerStatus == QueueStatus.done
+        ? PaymentStatus.paid
+        : PaymentStatus.unpaid;
+  }
+}
+
+enum DiscountType { none, fixed, percent, custom }
+
+extension DiscountTypeCodec on DiscountType {
+  String get dbValue => switch (this) {
+        DiscountType.none => 'none',
+        DiscountType.fixed => 'fixed',
+        DiscountType.percent => 'percent',
+        DiscountType.custom => 'custom',
+      };
+
+  static DiscountType fromDb(String? raw) => switch (raw) {
+        'fixed' => DiscountType.fixed,
+        'percent' => DiscountType.percent,
+        'custom' => DiscountType.custom,
+        _ => DiscountType.none,
+      };
+}
+
+enum PaymentMethod { cash, qr, card, other }
+
+extension PaymentMethodCodec on PaymentMethod {
+  String get dbValue => switch (this) {
+        PaymentMethod.cash => 'cash',
+        PaymentMethod.qr => 'qr',
+        PaymentMethod.card => 'card',
+        PaymentMethod.other => 'other',
+      };
+
+  String get label => switch (this) {
+        PaymentMethod.cash => 'Cash',
+        PaymentMethod.qr => 'QR / Online',
+        PaymentMethod.card => 'Card',
+        PaymentMethod.other => 'Other',
+      };
+
+  static PaymentMethod fromDb(String? raw) => switch (raw) {
+        'qr' => PaymentMethod.qr,
+        'card' => PaymentMethod.card,
+        'other' => PaymentMethod.other,
+        _ => PaymentMethod.cash,
+      };
+}
+
+class PricingBreakdown {
+  const PricingBreakdown({
+    required this.subtotalAmount,
+    required this.discountType,
+    required this.discountValue,
+    required this.discountAmount,
+    required this.finalAmount,
+  });
+
+  final int subtotalAmount;
+  final DiscountType discountType;
+  final double discountValue;
+  /// Positive = discount deducted from subtotal. Negative = custom surcharge above subtotal.
+  final int discountAmount;
+  final int finalAmount;
+}
+
 class QueueCustomer {
   const QueueCustomer({
     required this.id,
@@ -748,6 +827,15 @@ class QueueCustomer {
     this.assignedStaffId,
     this.serviceSelections = const [],
     this.status = QueueStatus.waiting,
+    this.paymentStatus = PaymentStatus.unpaid,
+    this.subtotalAmount,
+    this.discountType = DiscountType.none,
+    this.discountValue = 0,
+    this.discountAmount,
+    this.finalAmount,
+    this.paymentMethod,
+    this.paymentNote,
+    this.paidAt,
     required this.registeredAt,
     this.startedAt,
     this.completedAt,
@@ -769,11 +857,22 @@ class QueueCustomer {
   /// Ordered list of 1+ selected services with per-service staff preferences (`v1.3`).
   final List<QueueServiceSelection> serviceSelections;
   final QueueStatus status;
+  /// Combined customer-level payment status (`v1.8`). Customers pay once for all services together.
+  final PaymentStatus paymentStatus;
+  final int? subtotalAmount;
+  final DiscountType discountType;
+  final double discountValue;
+  /// Positive = discount deducted; negative = custom total above subtotal.
+  final int? discountAmount;
+  final int? finalAmount;
+  final PaymentMethod? paymentMethod;
+  final String? paymentNote;
+  final String? paidAt;
   final String registeredAt;
   final String? startedAt;
   final String? completedAt;
   final String? leftAt;
-  /// Audit notes for Undo Start / Cancel Service actions (`v1.7`).
+  /// Audit notes for Undo Start / Cancel Service / Payment actions (`v1.7`–`v1.8`).
   final List<String> actionLogs;
   final String updatedAt;
 
@@ -809,6 +908,15 @@ class QueueCustomer {
     bool clearAssignedStaff = false,
     List<QueueServiceSelection>? serviceSelections,
     QueueStatus? status,
+    PaymentStatus? paymentStatus,
+    int? subtotalAmount,
+    DiscountType? discountType,
+    double? discountValue,
+    int? discountAmount,
+    int? finalAmount,
+    PaymentMethod? paymentMethod,
+    String? paymentNote,
+    String? paidAt,
     String? startedAt,
     String? completedAt,
     String? leftAt,
@@ -832,6 +940,15 @@ class QueueCustomer {
           : (assignedStaffId ?? this.assignedStaffId),
       serviceSelections: nextSelections,
       status: status ?? this.status,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      subtotalAmount: subtotalAmount ?? this.subtotalAmount,
+      discountType: discountType ?? this.discountType,
+      discountValue: discountValue ?? this.discountValue,
+      discountAmount: discountAmount ?? this.discountAmount,
+      finalAmount: finalAmount ?? this.finalAmount,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      paymentNote: paymentNote ?? this.paymentNote,
+      paidAt: paidAt ?? this.paidAt,
       registeredAt: registeredAt,
       startedAt: startedAt ?? this.startedAt,
       completedAt: completedAt ?? this.completedAt,
@@ -856,6 +973,15 @@ class QueueCustomer {
       'service_selections_json':
           jsonEncode(selections.map((s) => s.toJson()).toList()),
       'status': status.dbValue,
+      'payment_status': paymentStatus.dbValue,
+      'subtotal_amount': subtotalAmount,
+      'discount_type': discountType.dbValue,
+      'discount_value': discountValue,
+      'discount_amount': discountAmount,
+      'final_amount': finalAmount,
+      'payment_method': paymentMethod?.dbValue,
+      'payment_note': paymentNote,
+      'paid_at': paidAt,
       'registered_at': registeredAt,
       'started_at': startedAt,
       'completed_at': completedAt,
@@ -912,6 +1038,7 @@ class QueueCustomer {
         parsedActionLogs = decodedLogs.map((e) => e.toString()).toList();
       }
     }
+    final rawPayMethod = map['payment_method'] as String?;
     return QueueCustomer(
       id: map['id'] as String,
       businessId: map['business_id'] as String,
@@ -923,7 +1050,20 @@ class QueueCustomer {
       preferredStaffId: parsedSelections.first.preferredStaffId,
       assignedStaffId: legacyAssignedId,
       serviceSelections: parsedSelections,
-      status: QueueStatusCodec.fromDb(map['status'] as String?),
+      status: legacyStatus,
+      paymentStatus: PaymentStatusCodec.fromDb(
+        map['payment_status'] as String?,
+        customerStatus: legacyStatus,
+      ),
+      subtotalAmount: (map['subtotal_amount'] as num?)?.toInt(),
+      discountType: DiscountTypeCodec.fromDb(map['discount_type'] as String?),
+      discountValue: (map['discount_value'] as num?)?.toDouble() ?? 0,
+      discountAmount: (map['discount_amount'] as num?)?.toInt(),
+      finalAmount: (map['final_amount'] as num?)?.toInt(),
+      paymentMethod:
+          rawPayMethod == null ? null : PaymentMethodCodec.fromDb(rawPayMethod),
+      paymentNote: map['payment_note'] as String?,
+      paidAt: map['paid_at'] as String?,
       registeredAt: map['registered_at'] as String,
       startedAt: map['started_at'] as String?,
       completedAt: map['completed_at'] as String?,
@@ -1055,6 +1195,29 @@ class QueueSnapshot {
       .where((c) => c.status == QueueStatus.onHold)
       .toList()
     ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+  List<QueueCustomer> get unpaidDoneCustomers => todayCustomers
+      .where(
+        (c) =>
+            c.status == QueueStatus.done &&
+            c.paymentStatus == PaymentStatus.unpaid,
+      )
+      .toList()
+    ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+  List<QueueCustomer> get paidTodayCustomers => todayCustomers
+      .where(
+        (c) =>
+            c.status == QueueStatus.done &&
+            c.paymentStatus == PaymentStatus.paid,
+      )
+      .toList()
+    ..sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+  int get paidTodayTotal => paidTodayCustomers.fold<int>(
+        0,
+        (sum, c) => sum + (c.finalAmount ?? 0),
+      );
 
   QueueCustomer? activeForStaff(String staffId) {
     for (final c in todayCustomers) {

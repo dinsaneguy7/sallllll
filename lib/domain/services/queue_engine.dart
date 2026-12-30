@@ -1203,6 +1203,164 @@ class QueueEngine {
     );
   }
 
+  /// Pure helper: sums effective prices of all selected services for [customer].
+  static int computeCustomerSubtotal({
+    required QueueCustomer customer,
+    required List<ServiceNode> allNodes,
+  }) {
+    var total = 0;
+    for (final sel in customer.effectiveServiceSelections) {
+      final node =
+          allNodes.where((n) => n.id == sel.serviceNodeId).firstOrNull;
+      if (node == null) continue;
+      total += ServiceTreeService.effectivePrice(allNodes, node) ?? 0;
+    }
+    return total;
+  }
+
+  /// Pure helper: computes discount / custom total breakdown for combined checkout (`v1.8`).
+  /// - `none`: final = subtotal
+  /// - `fixed`: final = max(0, subtotal - value)
+  /// - `percent`: discount = round(subtotal * value / 100), final = subtotal - discount
+  /// - `custom`: final = max(0, round(value)), discountAmount = subtotal - final
+  ///   (negative discountAmount indicates a custom price above subtotal).
+  static PricingBreakdown computePricingBreakdown({
+    required int subtotalAmount,
+    required DiscountType discountType,
+    double discountValue = 0,
+  }) {
+    final safeSubtotal = subtotalAmount < 0 ? 0 : subtotalAmount;
+    final safeVal = discountValue.isFinite && discountValue > 0
+        ? discountValue
+        : 0.0;
+
+    switch (discountType) {
+      case DiscountType.none:
+        return PricingBreakdown(
+          subtotalAmount: safeSubtotal,
+          discountType: DiscountType.none,
+          discountValue: 0,
+          discountAmount: 0,
+          finalAmount: safeSubtotal,
+        );
+      case DiscountType.fixed:
+        final rawOff = safeVal.round();
+        final discountAmount = rawOff > safeSubtotal ? safeSubtotal : rawOff;
+        return PricingBreakdown(
+          subtotalAmount: safeSubtotal,
+          discountType: DiscountType.fixed,
+          discountValue: safeVal,
+          discountAmount: discountAmount,
+          finalAmount: safeSubtotal - discountAmount,
+        );
+      case DiscountType.percent:
+        final pct = safeVal > 100 ? 100.0 : safeVal;
+        final rawOff = (safeSubtotal * pct / 100.0).round();
+        final discountAmount = rawOff > safeSubtotal ? safeSubtotal : rawOff;
+        return PricingBreakdown(
+          subtotalAmount: safeSubtotal,
+          discountType: DiscountType.percent,
+          discountValue: pct,
+          discountAmount: discountAmount,
+          finalAmount: safeSubtotal - discountAmount,
+        );
+      case DiscountType.custom:
+        final customFinal = safeVal.round();
+        return PricingBreakdown(
+          subtotalAmount: safeSubtotal,
+          discountType: DiscountType.custom,
+          discountValue: customFinal.toDouble(),
+          discountAmount: safeSubtotal - customFinal,
+          finalAmount: customFinal,
+        );
+    }
+  }
+
+  /// Marks all remaining services complete and records a single combined
+  /// customer payment (`v1.8`). Supports no discount, fixed off, % off, or
+  /// custom total pricing.
+  Future<QueueCustomer> payAndCompleteCustomer({
+    required String customerId,
+    DiscountType discountType = DiscountType.none,
+    double discountValue = 0,
+    PaymentMethod paymentMethod = PaymentMethod.cash,
+    String? paymentNote,
+    DateTime? now,
+  }) async {
+    if (discountValue < 0 || !discountValue.isFinite) {
+      throw QueueException('Please enter a valid non-negative amount.');
+    }
+    if (discountType == DiscountType.percent && discountValue > 100) {
+      throw QueueException('Percentage discount cannot exceed 100%.');
+    }
+
+    final all = await _db.getQueueCustomers();
+    final existing = all.where((c) => c.id == customerId).firstOrNull;
+    if (existing == null) throw QueueException('Customer record not found.');
+    if (existing.status == QueueStatus.left) {
+      throw QueueException('Cannot collect payment for a customer who left.');
+    }
+    if (existing.status == QueueStatus.done &&
+        existing.paymentStatus == PaymentStatus.paid) {
+      throw QueueException('This customer has already paid.');
+    }
+
+    final nodes = await _db.getServiceNodes(includeInactive: true);
+    final subtotal = computeCustomerSubtotal(
+      customer: existing,
+      allNodes: nodes,
+    );
+    final breakdown = computePricingBreakdown(
+      subtotalAmount: subtotal,
+      discountType: discountType,
+      discountValue: discountValue,
+    );
+
+    final iso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final updatedSelections = existing.effectiveServiceSelections
+        .map(
+          (s) => s.status == QueueStatus.done
+              ? s
+              : s.copyWith(status: QueueStatus.done, completedAt: iso),
+        )
+        .toList();
+
+    final trimmedNote = paymentNote?.trim();
+    final adjPart = switch (breakdown.discountType) {
+      DiscountType.none => '',
+      DiscountType.fixed => ' (Subtotal $subtotal, -${breakdown.discountAmount})',
+      DiscountType.percent =>
+        ' (Subtotal $subtotal, -${breakdown.discountAmount} / ${breakdown.discountValue.toStringAsFixed(breakdown.discountValue == breakdown.discountValue.roundToDouble() ? 0 : 1)}%)',
+      DiscountType.custom => breakdown.discountAmount >= 0
+          ? ' (Custom; Subtotal $subtotal, -${breakdown.discountAmount})'
+          : ' (Custom; Subtotal $subtotal, +${breakdown.discountAmount.abs()})',
+    };
+    final logEntry =
+        'Paid ${breakdown.finalAmount} via ${paymentMethod.label}$adjPart'
+        '${trimmedNote != null && trimmedNote.isNotEmpty ? ' • $trimmedNote' : ''}';
+
+    final updated = existing.copyWith(
+      status: QueueStatus.done,
+      clearAssignedStaff: true,
+      completedAt: existing.completedAt ?? iso,
+      serviceSelections: updatedSelections,
+      paymentStatus: PaymentStatus.paid,
+      subtotalAmount: breakdown.subtotalAmount,
+      discountType: breakdown.discountType,
+      discountValue: breakdown.discountValue,
+      discountAmount: breakdown.discountAmount,
+      finalAmount: breakdown.finalAmount,
+      paymentMethod: paymentMethod,
+      paymentNote:
+          (trimmedNote != null && trimmedNote.isNotEmpty) ? trimmedNote : null,
+      paidAt: iso,
+      actionLogs: List<String>.from(existing.actionLogs)..add(logEntry),
+      updatedAt: iso,
+    );
+    await _db.saveQueueCustomer(updated);
+    return updated;
+  }
+
   Future<QueueCustomer> completeCustomer({
     required String customerId,
     DateTime? now,
