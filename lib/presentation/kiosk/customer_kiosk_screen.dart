@@ -1,14 +1,13 @@
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app.dart';
 import '../../domain/models/models.dart';
 import '../../domain/services/app_controller.dart';
-import '../../domain/services/image_cache_service.dart';
 import '../../domain/services/queue_engine.dart';
 import '../../domain/services/service_tree_service.dart';
 import '../widgets/customer_avatar.dart';
 import '../widgets/service_image_thumbnail.dart';
+import 'customer_camera_capture_screen.dart';
 
 /// Touch-friendly offline Customer Kiosk (`v1.3`):
 /// - New Walk-In: Name -> select 1 or more services -> choose staff **per service**
@@ -27,9 +26,7 @@ class CustomerKioskScreen extends StatefulWidget {
 
 class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   final _nameController = TextEditingController();
-  final _imagePicker = ImagePicker();
   String? _photoBase64;
-  bool _capturingPhoto = false;
   int _mode = 0; // 0 = New Walk-In, 1 = Edit Booking
   final List<QueueServiceSelection> _selections = [];
   String? _editCustomerId;
@@ -123,42 +120,17 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   }
 
   Future<void> _captureCustomerPhoto() async {
+    final photo = await Navigator.push<String>(
+      context,
+      MaterialPageRoute<String>(
+        builder: (_) => const CustomerCameraCaptureScreen(),
+      ),
+    );
+    if (!mounted || photo == null || photo.isEmpty) return;
     setState(() {
-      _capturingPhoto = true;
+      _photoBase64 = photo;
       _errorText = null;
     });
-    final cacheService = AppScope.read(context).imageCacheService;
-    try {
-      final picked = await _imagePicker.pickImage(
-        source: ImageSource.camera,
-        preferredCameraDevice: CameraDevice.front,
-        maxWidth: 480,
-        maxHeight: 480,
-        imageQuality: 60,
-      );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      final encoded = cacheService.encodeUploadBytes(
-        bytes,
-        fileName: picked.name,
-      );
-      if (!mounted) return;
-      setState(() {
-        _photoBase64 = encoded.cachedBase64;
-        _errorText = null;
-      });
-    } on ImageCacheException catch (e) {
-      if (mounted) setState(() => _errorText = e.message);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _errorText =
-              'Could not open the camera. Please check camera permission or type your name instead.';
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _capturingPhoto = false);
-    }
   }
 
   Future<void> _onTapTreeNode({
@@ -791,9 +763,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                                   spacing: 8,
                                   children: [
                                     TextButton.icon(
-                                      onPressed: _capturingPhoto
-                                          ? null
-                                          : _captureCustomerPhoto,
+                                      onPressed: _captureCustomerPhoto,
                                       style: TextButton.styleFrom(
                                         visualDensity: VisualDensity.compact,
                                         padding: const EdgeInsets.symmetric(
@@ -833,8 +803,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                     )
                   else
                     FilledButton.tonalIcon(
-                      onPressed:
-                          _capturingPhoto ? null : _captureCustomerPhoto,
+                      onPressed: _captureCustomerPhoto,
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFFEAF5F3),
                         foregroundColor: const Color(0xFF0F514B),
@@ -847,18 +816,10 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                           side: const BorderSide(color: Color(0xFF99CFC6)),
                         ),
                       ),
-                      icon: _capturingPhoto
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2.5),
-                            )
-                          : const Icon(Icons.camera_alt_rounded, size: 26),
-                      label: Text(
-                        _capturingPhoto
-                            ? 'Opening camera...'
-                            : 'Tap to Take Photo (No typing needed)',
-                        style: const TextStyle(
+                      icon: const Icon(Icons.camera_alt_rounded, size: 26),
+                      label: const Text(
+                        'Tap to Take Photo (No typing needed)',
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),

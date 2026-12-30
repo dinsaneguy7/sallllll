@@ -4,7 +4,7 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 UX polish (`SC-022` `v1.9` customer photo fallback)** on top of `SC-018`–`SC-021` (`8fc05ff`, CI `52665789036` green). **0 open bugs.**
+- **Phase:** **Phase 4 UX polish (`SC-022b` live in-app camera)** on top of `SC-022` (`v1.9` / `1811d8c`, CI `52669375127` green). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.9` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers.photo_base64` for tap-to-capture guest photos on top of `v1.8` payment snapshot fields).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
@@ -24,7 +24,7 @@
 ## Code Map (`lib/` & `test/`)
 | Path | Responsibility |
 |---|---|
-| `pubspec.yaml`, `.github/workflows/flutter_ci.yml` | Minimal deps (`crypto`, `shared_preferences`, `image_picker`, `http`) & CI-only build/test/analyze |
+| `pubspec.yaml`, `.github/workflows/flutter_ci.yml` | Minimal deps (`camera`, `crypto`, `shared_preferences`, `image_picker`, `http`) & CI-only build/test/analyze |
 | `lib/main.dart`, `lib/app/{app,routes}.dart` | Boot (auto-opens Dashboard when live), Material 3 offline theme, `AppScope`, routes including `/dashboard`, `/kiosk`, `/staff-login` |
 | `lib/core/db/{app,local}_database.dart` | `AppDatabase` (`v1.3` contract + queue tables) + `InMemoryDatabase` + `shared_preferences` adapter |
 | `lib/core/security/pin_hasher.dart`, `lib/core/validation/validators.dart` | PIN hashing/verify, phone/PIN/email/HH:MM/shift validators |
@@ -48,7 +48,7 @@
 - `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
 - `2026-12-30`: Implemented & verified **`SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, 5m23s)** green (`No issues found!`, Web + APK + Netlify live) + created `features.md`.
 - `2026-12-30`: Verified **`SC-019`–`SC-021` (`8fc05ff`, CI `52665789036`)** green on Netlify.
-- `2026-12-30`: Implemented **`SC-022` (`v1.9` Customer Photo Fallback)**: one-tap camera capture on Kiosk (`Photo Guest` fallback if name blank), `CustomerAvatar` with tap-to-zoom on Kiosk/Ticket/Dashboard, `photo_base64` schema + unit tests.
+- `2026-12-30`: Implemented **`SC-022` (`v1.9` / `1811d8c`, CI `52669375127` green)** + **`SC-022b` (live camera)**: replaced `image_picker` with `CustomerCameraCaptureScreen` (`camera: ^0.12.1`, `enableAudio: false`) for direct live camera preview on Web & mobile.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
