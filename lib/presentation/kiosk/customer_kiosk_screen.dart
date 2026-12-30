@@ -219,6 +219,8 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     final snapshot = controller.queueSnapshot(now);
     final isEdit = _mode == 1;
 
+    final durationSummary = _computeDurationSummary(controller.serviceNodes);
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -227,12 +229,24 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
               : '${business.name} • ${isEdit ? 'Edit Booking' : 'Kiosk'}',
         ),
       ),
+      bottomNavigationBar: _lastTicket != null
+          ? null
+          : _buildStickyConfirmBar(
+              controller: controller,
+              isEdit: isEdit,
+              durationSummary: durationSummary,
+            ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: ListView(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                _lastTicket != null ? 24 : 28,
+              ),
               children: [
                 Wrap(
                   spacing: 10,
@@ -282,17 +296,8 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     );
   }
 
-  Widget _buildBookingForm({
-    required AppController controller,
-    required QueueSnapshot snapshot,
-    required DateTime now,
-    required bool isEdit,
-  }) {
-    final allNodes = controller.serviceNodes;
-    final allImages = controller.serviceNodeImages;
-    final waiting = snapshot.waitingCustomers;
-    final excludeId = isEdit ? _editCustomerId : null;
-
+  String? _computeDurationSummary(List<ServiceNode> allNodes) {
+    if (_selections.isEmpty) return null;
     var totalBest = 0;
     var totalWorst = 0;
     for (final sel in _selections) {
@@ -303,11 +308,130 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
         totalWorst += range?.worstMin ?? 0;
       }
     }
-    final durationSummary = _selections.isEmpty
-        ? null
-        : (totalBest == totalWorst
-            ? '$totalBest min'
-            : '$totalBest–$totalWorst min');
+    return totalBest == totalWorst ? '$totalBest min' : '$totalBest–$totalWorst min';
+  }
+
+  Widget _buildStickyConfirmBar({
+    required AppController controller,
+    required bool isEdit,
+    required String? durationSummary,
+  }) {
+    final disabled = _submitting || (isEdit && _editCustomerId == null);
+    final count = _selections.length;
+    final summaryText = count == 0
+        ? 'Tap services to add'
+        : '$count ${count == 1 ? 'service' : 'services'}${durationSummary != null ? ' • Est. $durationSummary' : ''}';
+
+    return Material(
+      elevation: 10,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      child: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Color(0xFFDCE4E0))),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_errorText != null) ...[
+                      Text(
+                        _errorText!,
+                        style: const TextStyle(
+                          color: Color(0xFFB42318),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                count == 0 ? 'No service selected' : 'Ready to confirm',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF52605A),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                summaryText,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF0F514B),
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        FilledButton.icon(
+                          onPressed: disabled
+                              ? null
+                              : () => isEdit
+                                  ? _submitEditBooking(controller)
+                                  : _submitWalkIn(controller),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 14,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: Icon(
+                            isEdit
+                                ? Icons.save_rounded
+                                : Icons.confirmation_number_rounded,
+                            size: 19,
+                          ),
+                          label: Text(
+                            isEdit ? 'Save Changes' : 'Get My Token',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookingForm({
+    required AppController controller,
+    required QueueSnapshot snapshot,
+    required DateTime now,
+    required bool isEdit,
+  }) {
+    final allNodes = controller.serviceNodes;
+    final allImages = controller.serviceNodeImages;
+    final waiting = snapshot.waitingCustomers;
+    final excludeId = isEdit ? _editCustomerId : null;
+    final durationSummary = _computeDurationSummary(allNodes);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -510,32 +634,6 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
             ),
           ),
         ],
-
-        if (_errorText != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            _errorText!,
-            style: const TextStyle(
-              color: Color(0xFFB42318),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: (_submitting || (isEdit && _editCustomerId == null))
-              ? null
-              : () => isEdit
-                  ? _submitEditBooking(controller)
-                  : _submitWalkIn(controller),
-          icon: Icon(
-            isEdit ? Icons.save_rounded : Icons.confirmation_number_rounded,
-          ),
-          label: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Text(isEdit ? 'Save Changes' : 'Get My Token'),
-          ),
-        ),
       ],
     );
   }

@@ -28,6 +28,7 @@ class OwnerDashboardScreen extends StatefulWidget {
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   Timer? _clockTimer;
   AppController? _controller;
+  int _mobileTab = 0; // 0 = Queue, 1 = Staff Status
 
   @override
   void initState() {
@@ -109,214 +110,402 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         ],
       ),
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              children: [
-                // Top rounded Queue List panel (mockup-inspired)
-                _QueueListPanel(
-                  snapshot: snapshot,
-                  activeAndWaiting: activeAndWaiting,
-                  staffById: staffById,
-                  controller: controller,
-                ),
-                const SizedBox(height: 14),
-                // Prominent "New Customer" + "Staff Login" shortcuts.
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: FilledButton.icon(
-                        onPressed: () {
-                          Navigator.pushNamed(context, AppRoutes.kiosk);
-                        },
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.person_add_alt_1_rounded),
-                        label: const Text(
-                          'New Customer',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 900;
+            final actionBar = _buildActionBar(context);
+
+            if (isWide) {
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1280),
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                        child: actionBar,
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.pushNamed(context, AppRoutes.staffLogin);
-                        },
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.badge_outlined),
-                        label: const Text(
-                          'Staff Login',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-                // 2-column color-coded Staff Status Grid
-                Row(
-                  children: [
-                    const Text(
-                      'Staff Status',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (!controller.isLoggedIn) ...[
-                      TextButton.icon(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute<bool>(
-                              builder: (_) => const AdminLoginScreen(
-                                returnToCaller: true,
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: ListView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 2, 10, 24),
+                                children: [
+                                  _QueueListPanel(
+                                    snapshot: snapshot,
+                                    activeAndWaiting: activeAndWaiting,
+                                    staffById: staffById,
+                                    controller: controller,
+                                  ),
+                                ],
                               ),
                             ),
-                          );
-                        },
-                        icon: const Icon(Icons.lock_open_rounded, size: 16),
-                        label: const Text('Owner Unlock'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
+                            Expanded(
+                              flex: 2,
+                              child: ListView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(6, 2, 16, 24),
+                                children: [
+                                  _buildStaffSection(
+                                    context: context,
+                                    controller: controller,
+                                    business: business,
+                                    snapshot: snapshot,
+                                    now: now,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 6),
-                    ] else ...[
-                      TextButton.icon(
-                        onPressed: () =>
-                            _showOverrideReasonsDialog(context, controller),
-                        icon: const Icon(Icons.rule_rounded, size: 16),
-                        label: const Text('Reasons'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
                     ],
-                    Text(
-                      '${snapshot.presentStaff.length}/${controller.staffList.length} present',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: Color(0xFF52605A),
-                        fontWeight: FontWeight.w600,
+                  ),
+                ),
+              );
+            }
+
+            // Narrow / mobile layout: pinned action bar + compact always-visible
+            // staff strip + quick Queue / Staff tab switcher so staff are never
+            // buried beneath long customer cards.
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      child: actionBar,
+                    ),
+                    if (controller.staffList.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _buildStaffCompactStrip(
+                          controller: controller,
+                          business: business,
+                          snapshot: snapshot,
+                          now: now,
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Row(
+                        children: [
+                          ChoiceChip(
+                            label: Text(
+                              'Queue (${activeAndWaiting.length})',
+                            ),
+                            selected: _mobileTab == 0,
+                            onSelected: (_) => setState(() => _mobileTab = 0),
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            label: Text(
+                              'Staff (${snapshot.presentStaff.length}/${controller.staffList.length})',
+                            ),
+                            selected: _mobileTab == 1,
+                            onSelected: (_) => setState(() => _mobileTab = 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
+                        children: [
+                          if (_mobileTab == 0)
+                            _QueueListPanel(
+                              snapshot: snapshot,
+                              activeAndWaiting: activeAndWaiting,
+                              staffById: staffById,
+                              controller: controller,
+                            )
+                          else
+                            _buildStaffSection(
+                              context: context,
+                              controller: controller,
+                              business: business,
+                              snapshot: snapshot,
+                              now: now,
+                            ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                if (controller.staffList.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text(
-                        'No staff configured yet. Open Setup Hub to add staff.',
-                        style: TextStyle(color: Color(0xFF52605A)),
-                      ),
-                    ),
-                  )
-                else
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: controller.staffList.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      mainAxisExtent: 146,
-                    ),
-                    itemBuilder: (context, index) {
-                      final staff = controller.staffList[index];
-                      final isPresent = business != null &&
-                          QueueEngine.isStaffPresent(staff, now, business);
-                      final activeCust = snapshot.activeForStaff(staff.id);
-                      final activeSel =
-                          snapshot.activeSelectionForStaff(staff.id);
-                      final activeServiceName = activeSel == null
-                          ? null
-                          : controller.serviceNodes
-                              .where((n) => n.id == activeSel.serviceNodeId)
-                              .firstOrNull
-                              ?.name;
-                      final activeEst = activeCust != null
-                          ? snapshot.estimates[activeCust.id]
-                          : null;
-                      return _StaffStatusCard(
-                        staff: staff,
-                        isOwner: controller.isOwnerStaff(staff.id),
-                        isPresent: isPresent,
-                        activeCustomer: activeCust,
-                        activeServiceName: activeServiceName,
-                        isRunningLate: activeEst?.isRunningLate ?? false,
-                        togglesUnlocked: controller.isLoggedIn,
-                        onAttendanceChanged: (status) async {
-                          if (!controller.isLoggedIn) {
-                            if (controller.isOwnerStaff(staff.id)) {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute<bool>(
-                                  builder: (_) => const AdminLoginScreen(
-                                    returnToCaller: true,
-                                  ),
-                                ),
-                              );
-                            } else {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(
-                                  builder: (_) => StaffLoginScreen(
-                                    initialStaffCode: staff.staffCode,
-                                  ),
-                                ),
-                              );
-                            }
-                            return;
-                          }
-                          try {
-                            await controller.setStaffAttendance(
-                              staffId: staff.id,
-                              status: status,
-                            );
-                          } on QueueException catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(e.message)),
-                              );
-                            }
-                          }
-                        },
-                      );
-                    },
-                  ),
-              ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionBar(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: FilledButton.icon(
+            onPressed: () {
+              Navigator.pushNamed(context, AppRoutes.kiosk);
+            },
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.person_add_alt_1_rounded),
+            label: const Text(
+              'New Customer',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ),
+        const SizedBox(width: 10),
+        Expanded(
+          flex: 2,
+          child: OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pushNamed(context, AppRoutes.staffLogin);
+            },
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.badge_outlined),
+            label: const Text(
+              'Staff Login',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStaffCompactStrip({
+    required AppController controller,
+    required Business? business,
+    required QueueSnapshot snapshot,
+    required DateTime now,
+  }) {
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: controller.staffList.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final staff = controller.staffList[index];
+          final isPresent = business != null &&
+              QueueEngine.isStaffPresent(staff, now, business);
+          final activeCust = snapshot.activeForStaff(staff.id);
+          final isBusy = activeCust != null;
+          final dotColor = !isPresent
+              ? const Color(0xFF94A39D)
+              : (isBusy ? const Color(0xFF2563EB) : const Color(0xFF059669));
+          final statusText = !isPresent
+              ? (staff.attendanceStatus == 'break' ? 'Break' : 'Away')
+              : (isBusy ? activeCust.tokenCode : 'Free');
+          return InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => setState(() => _mobileTab = 1),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0xFFDCE5E2)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${staff.name} • $statusText',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1F2937),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
+    );
+  }
+
+  Widget _buildStaffSection({
+    required BuildContext context,
+    required AppController controller,
+    required Business? business,
+    required QueueSnapshot snapshot,
+    required DateTime now,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'Staff Status',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const Spacer(),
+            if (!controller.isLoggedIn) ...[
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<bool>(
+                      builder: (_) => const AdminLoginScreen(
+                        returnToCaller: true,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.lock_open_rounded, size: 16),
+                label: const Text('Owner Unlock'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+              const SizedBox(width: 6),
+            ] else ...[
+              TextButton.icon(
+                onPressed: () =>
+                    _showOverrideReasonsDialog(context, controller),
+                icon: const Icon(Icons.rule_rounded, size: 16),
+                label: const Text('Reasons'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              '${snapshot.presentStaff.length}/${controller.staffList.length} present',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF52605A),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (controller.staffList.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Text(
+                'No staff configured yet. Open Setup Hub to add staff.',
+                style: TextStyle(color: Color(0xFF52605A)),
+              ),
+            ),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: controller.staffList.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              mainAxisExtent: 146,
+            ),
+            itemBuilder: (context, index) {
+              final staff = controller.staffList[index];
+              final isPresent = business != null &&
+                  QueueEngine.isStaffPresent(staff, now, business);
+              final activeCust = snapshot.activeForStaff(staff.id);
+              final activeSel = snapshot.activeSelectionForStaff(staff.id);
+              final activeServiceName = activeSel == null
+                  ? null
+                  : controller.serviceNodes
+                      .where((n) => n.id == activeSel.serviceNodeId)
+                      .firstOrNull
+                      ?.name;
+              final activeEst =
+                  activeCust != null ? snapshot.estimates[activeCust.id] : null;
+              return _StaffStatusCard(
+                staff: staff,
+                isOwner: controller.isOwnerStaff(staff.id),
+                isPresent: isPresent,
+                activeCustomer: activeCust,
+                activeServiceName: activeServiceName,
+                isRunningLate: activeEst?.isRunningLate ?? false,
+                togglesUnlocked: controller.isLoggedIn,
+                onAttendanceChanged: (status) async {
+                  if (!controller.isLoggedIn) {
+                    if (controller.isOwnerStaff(staff.id)) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<bool>(
+                          builder: (_) => const AdminLoginScreen(
+                            returnToCaller: true,
+                          ),
+                        ),
+                      );
+                    } else {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => StaffLoginScreen(
+                            initialStaffCode: staff.staffCode,
+                          ),
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  try {
+                    await controller.setStaffAttendance(
+                      staffId: staff.id,
+                      status: status,
+                    );
+                  } on QueueException catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.message)),
+                      );
+                    }
+                  }
+                },
+              );
+            },
+          ),
+      ],
     );
   }
 }
@@ -824,6 +1013,66 @@ class _QueueListPanel extends StatelessWidget {
   }
 }
 
+class _CollapsibleServiceList extends StatefulWidget {
+  const _CollapsibleServiceList({
+    required this.rows,
+    required this.alwaysVisibleIndices,
+  });
+
+  final List<Widget> rows;
+  final Set<int> alwaysVisibleIndices;
+
+  @override
+  State<_CollapsibleServiceList> createState() =>
+      _CollapsibleServiceListState();
+}
+
+class _CollapsibleServiceListState extends State<_CollapsibleServiceList> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.rows.length;
+    final hiddenCount = total - widget.alwaysVisibleIndices.length;
+    final showToggle = hiddenCount > 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < total; i++)
+          if (_expanded || widget.alwaysVisibleIndices.contains(i))
+            widget.rows[i],
+        if (showToggle)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              ),
+              icon: Icon(
+                _expanded
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                size: 18,
+              ),
+              label: Text(
+                _expanded
+                    ? 'Show fewer services'
+                    : 'Show all $total services (+$hiddenCount more)',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _CountPill extends StatelessWidget {
   const _CountPill({required this.label, required this.count});
 
@@ -1281,9 +1530,11 @@ class _QueueRowCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          // Per-service tracking rows (individual Start / Done / Staff display)
-          for (var i = 0; i < selections.length; i++) ...[
-            Builder(builder: (_) {
+          // Per-service tracking rows (collapsible when > 3 services)
+          _CollapsibleServiceList(
+            rows: [
+              for (var i = 0; i < selections.length; i++)
+                Builder(builder: (_) {
               final sel = selections[i];
               final selEst = (estimate != null &&
                       i < estimate!.selectionEstimates.length)
@@ -1589,7 +1840,15 @@ class _QueueRowCard extends StatelessWidget {
                 ),
               );
             }),
-          ],
+            ],
+            alwaysVisibleIndices: {
+              for (var i = 0; i < selections.length; i++)
+                if (i < 3 ||
+                    selections[i].status == QueueStatus.active ||
+                    selections[i].status == QueueStatus.buffering)
+                  i,
+            },
+          ),
           const SizedBox(height: 2),
           Wrap(
             spacing: 10,

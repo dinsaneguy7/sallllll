@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 Pay & Complete (`SC-018` / `v1.8`) implemented locally** — pending commit, push & CI build/test verification. Combined customer-level checkout (single bill for all services per customer) with No Discount / Fixed Off / % Off / Custom Total, payment methods (`Cash`, `QR / Online`, `Card`, `Other`), optional note, auto-open when last service finishes, `Ready to Pay` section, and `Paid today` summary footer. Built on `39dd4cf` (CI `52652198359`, `releasev0.001.22`, `No issues found!`). **0 open bugs.**
+- **Phase:** **Phase 4 UX polish (`SC-019` pending CI push)** on top of `SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, `No issues found!`, live on Netlify). `SC-019` pins `New Customer` + `Staff Login` above queue, keeps `Staff Status` always visible (split-view on wide screens, compact strip + tabs on mobile), collapses >3 service rows per card, and adds a sticky Confirm bar on `CustomerKioskScreen`. **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.8` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers` payment snapshot fields: `payment_status`, `subtotal_amount`, `discount_type`, `discount_value`, `discount_amount`, `final_amount`, `payment_method`, `payment_note`, `paid_at` — legacy `done` rows default to `paid`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md) | [features.md](../features.md).
 - **Deferred Scope:** Staff payments/payroll, commissions, formal receipts, revenue reports/charts, cloud sync, face scan/camera.
 - **Errors Status:** **0 open bugs.** `E-016`, `E-017` (`FIX-006` / `1eaf1fe`), and `E-018` (`FIX-007` / `39dd4cf`, pending live user re-test on Netlify) recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Commit & push `SC-018` (`v1.8`), verify green in GitHub Actions CI (`flutter analyze`, `flutter test`, Web + APK), then test Pay & Complete on Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`).
+- **Next Step:** Commit & push `SC-019` to trigger GitHub Actions CI (`flutter analyze`, `test`, Web + APK + Netlify deploy), then verify the new Dashboard & Kiosk UX on `https://latest--merry-monstera-aee433.netlify.app`.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -46,7 +46,8 @@
 - `2026-12-22`: Migrated 20 files to `material_ui: ^1.14.0` (`1eaf1fe`, CI `50963038001`, `releasev0.001.21`, `E-017` / `FIX-006`) — **`No issues found!`** in `flutter analyze`.
 - `2026-12-30`: Fixed 6 premature dialog `TextEditingController.dispose()` calls + 4 `DropdownButtonFormField` `isExpanded: true` guards (`39dd4cf`, CI `52652198359`, `releasev0.001.22`, `E-018` / `FIX-007`) — pending user re-test on Netlify.
 - `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
-- `2026-12-30`: Implemented **`SC-018` (`v1.8`)** combined customer **Pay & Complete** (single bill per customer, No Discount / Fixed Off / % Off / Custom Total, payment method, note, Ready to Pay section, Paid today summary) + unit tests.
+- `2026-12-30`: Implemented & verified **`SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, 5m23s)** green (`No issues found!`, Web + APK + Netlify live) + created `features.md`.
+- `2026-12-30`: Implemented **`SC-019` (Dashboard & Kiosk UX)**: pinned `New Customer`/`Staff Login`, side-by-side wide layout & mobile staff strip + tabs, collapsible >3 service rows, sticky Kiosk confirm bar (ready to commit & push to CI).
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
@@ -59,9 +60,9 @@ Follow AGENTS.md strictly:
 5. Warn me and stop when this chat grows large (~15+ heavy turns or after a milestone).
 
 Current state:
-- `main` HEAD is `f47eabf` (built on `39dd4cf` / CI `52652198359` / `releasev0.001.22`, green, `No issues found!`, live on https://latest--merry-monstera-aee433.netlify.app).
-- `f47eabf` is committed locally (NOT pushed yet): records `E-017`/`FIX-006` (`material_ui` migration) & `E-018`/`FIX-007` (6 StatefulWidget dialogs + 4 `isExpanded: true` dropdowns) and syncs `LocalDatabase._kSchemaVersion` from `'1.5.0'` to `'1.7.0'`.
+- `main` HEAD is `3585cba` (CI `52657701906` / `releasev0.001.23`, green in 5m23s, `No issues found!`, live on https://latest--merry-monstera-aee433.netlify.app).
+- `SC-018` (`v1.8`) combined Pay & Complete checkout + `features.md` pushed and deployed.
 - 0 open bugs in docs/ERRORS_REMAINING.md. Untracked `db/schema.sql` left untouched.
 
-Task: Push `f47eabf` if desired, confirm whether the E-018 Web blank/revert glitch is resolved on Netlify (hard refresh Ctrl+Shift+R; if it still happens, inspect exact screen/console error & check `localStorage` quota), and start Phase 3 widget tests / polish.
+Task: Test Pay & Complete (`SC-018`) on Netlify (hard refresh Ctrl+Shift+R if cached) and continue with any polish, bug fixes, or widget tests.
 ```
