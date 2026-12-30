@@ -19,7 +19,7 @@ class AdminAnalyticsScreen extends StatefulWidget {
 
 class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
   AnalyticsRange _range = AnalyticsRange.today;
-  int _activeTab = 0; // 0 = Overview, 1 = Graphs, 2 = Micro Details
+  int _activeTab = 0; // 0=Overview, 1=Revenue, 2=Staff, 3=Attendance, 4=Services, 5=Micro Details
   String? _selectedStaffId;
   String? _selectedServiceId;
   String _searchQuery = '';
@@ -131,26 +131,41 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                 ),
                 const SizedBox(height: 10),
 
-                // Section view switcher: Overview / Graphs / Micro Details
+                // 6 dedicated analytics headers
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: SegmentedButton<int>(
                     segments: [
                       const ButtonSegment(
                         value: 0,
-                        icon: Icon(Icons.dashboard_outlined, size: 17),
+                        icon: Icon(Icons.dashboard_outlined, size: 16),
                         label: Text('Overview'),
                       ),
                       const ButtonSegment(
                         value: 1,
-                        icon: Icon(Icons.bar_chart_rounded, size: 17),
-                        label: Text('Graphs'),
+                        icon: Icon(Icons.payments_outlined, size: 16),
+                        label: Text('Revenue'),
+                      ),
+                      const ButtonSegment(
+                        value: 2,
+                        icon: Icon(Icons.groups_outlined, size: 16),
+                        label: Text('Staff'),
+                      ),
+                      const ButtonSegment(
+                        value: 3,
+                        icon: Icon(Icons.how_to_reg_outlined, size: 16),
+                        label: Text('Attendance'),
+                      ),
+                      const ButtonSegment(
+                        value: 4,
+                        icon: Icon(Icons.content_cut_outlined, size: 16),
+                        label: Text('Services'),
                       ),
                       ButtonSegment(
-                        value: 2,
-                        icon: const Icon(Icons.table_chart_outlined, size: 17),
+                        value: 5,
+                        icon: const Icon(Icons.table_chart_outlined, size: 16),
                         label: Text(
-                          'Micro Details (${report.executionLogs.length})',
+                          'Micro (${report.executionLogs.length})',
                         ),
                       ),
                     ],
@@ -163,15 +178,38 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                 const SizedBox(height: 14),
 
                 if (_activeTab == 0) ...[
-                  // Top KPI grid
+                  // 1. Overview
                   _buildKpiGrid(report),
                   const SizedBox(height: 16),
-
-                  // Performer of the Day / Period spotlight
                   _buildPerformerCard(report),
                   const SizedBox(height: 16),
-
-                  // Revenue trend + Payment breakdown (responsive 2-col on wide)
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final payments = _buildPaymentBreakdownCard(report);
+                      final insightsCard = _buildOperationalInsightsCard(report);
+                      if (constraints.maxWidth >= 820) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: payments),
+                            const SizedBox(width: 14),
+                            Expanded(child: insightsCard),
+                          ],
+                        );
+                      }
+                      return Column(
+                        children: [
+                          payments,
+                          const SizedBox(height: 14),
+                          insightsCard,
+                        ],
+                      );
+                    },
+                  ),
+                ] else if (_activeTab == 1) ...[
+                  // 2. Revenue
+                  _buildKpiGrid(report),
+                  const SizedBox(height: 16),
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final trend = _buildRevenueTrendCard(report);
@@ -196,38 +234,28 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                     },
                   ),
                   const SizedBox(height: 16),
-
-                  // Staff Performance Leaderboard
+                  _buildRevenueBucketsTable(report),
+                ] else if (_activeTab == 2) ...[
+                  // 3. Staff
+                  _buildPerformerCard(report),
+                  const SizedBox(height: 16),
                   _buildStaffLeaderboardCard(report),
                   const SizedBox(height: 16),
-
-                  // Top Services + Operational Insights
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final servicesCard = _buildTopServicesCard(report);
-                      final insightsCard = _buildOperationalInsightsCard(report);
-                      if (constraints.maxWidth >= 820) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 3, child: servicesCard),
-                            const SizedBox(width: 14),
-                            Expanded(flex: 2, child: insightsCard),
-                          ],
-                        );
-                      }
-                      return Column(
-                        children: [
-                          servicesCard,
-                          const SizedBox(height: 14),
-                          insightsCard,
-                        ],
-                      );
-                    },
+                  _buildStaffComparisonGraphs(report),
+                ] else if (_activeTab == 3) ...[
+                  // 4. Attendance
+                  _buildAttendanceTab(
+                    report: report,
+                    staffList: controller.staffList,
+                    business: controller.business,
                   ),
-                ] else if (_activeTab == 1) ...[
-                  _buildGraphsTab(report),
+                ] else if (_activeTab == 4) ...[
+                  // 5. Services
+                  _buildTopServicesCard(report),
+                  const SizedBox(height: 16),
+                  _buildServiceTimingGraphs(report),
                 ] else ...[
+                  // 6. Micro Details
                   _buildMicroDetailsTab(report),
                 ],
               ],
@@ -984,7 +1012,404 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
     );
   }
 
-  Widget _buildGraphsTab(AnalyticsReport report) {
+  Widget _buildRevenueBucketsTable(AnalyticsReport report) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              report.range == AnalyticsRange.today
+                  ? 'Hourly Revenue Ledger'
+                  : 'Daily Revenue Ledger',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Settled customer count and revenue per bucket',
+              style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+            ),
+            const SizedBox(height: 12),
+            if (report.revenueBuckets.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: Text(
+                    'No settled revenue buckets in this period.',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                  ),
+                ),
+              )
+            else
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowColor: WidgetStateProperty.all(
+                    const Color(0xFFF2F6F4),
+                  ),
+                  columns: const [
+                    DataColumn(label: Text('Period')),
+                    DataColumn(label: Text('Paid Customers'), numeric: true),
+                    DataColumn(label: Text('Revenue'), numeric: true),
+                    DataColumn(label: Text('Avg Ticket'), numeric: true),
+                  ],
+                  rows: [
+                    for (final b in report.revenueBuckets)
+                      DataRow(
+                        cells: [
+                          DataCell(
+                            Text(
+                              b.label,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          DataCell(Text('${b.customerCount}')),
+                          DataCell(
+                            Text(
+                              _formatMoney(b.revenue),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0F766E),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              b.customerCount > 0
+                                  ? _formatMoney(b.revenue / b.customerCount)
+                                  : '—',
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAttendanceTab({
+    required AnalyticsReport report,
+    required List<Staff> staffList,
+    required Business? business,
+  }) {
+    var inCount = 0;
+    var breakCount = 0;
+    var leaveCount = 0;
+    for (final s in staffList) {
+      if (s.attendanceStatus == 'in') {
+        inCount++;
+      } else if (s.attendanceStatus == 'break') {
+        breakCount++;
+      } else {
+        leaveCount++;
+      }
+    }
+
+    // Derive per-staff attendance activity from completed execution logs.
+    final rows = staffList.map((staff) {
+      final logs = report.executionLogs
+          .where((l) => l.staffId == staff.id)
+          .toList();
+      final daysActive = logs.map((l) => l.serviceDate).toSet().length;
+
+      DateTime? firstStart;
+      DateTime? lastEnd;
+      double activeMinutes = 0;
+      for (final log in logs) {
+        if (log.startedAt != null &&
+            (firstStart == null || log.startedAt!.isBefore(firstStart))) {
+          firstStart = log.startedAt;
+        }
+        if (log.completedAt != null &&
+            (lastEnd == null || log.completedAt!.isAfter(lastEnd))) {
+          lastEnd = log.completedAt;
+        }
+        if (log.actualMinutes != null) {
+          activeMinutes += log.actualMinutes!;
+        }
+      }
+
+      double? workSpanMin;
+      if (firstStart != null &&
+          lastEnd != null &&
+          lastEnd.isAfter(firstStart) &&
+          report.range == AnalyticsRange.today) {
+        workSpanMin = lastEnd.difference(firstStart).inSeconds / 60.0;
+      }
+      final double? idleMin = workSpanMin != null
+          ? (workSpanMin - activeMinutes).clamp(0, workSpanMin)
+          : null;
+      final double? utilizationPct = (workSpanMin != null && workSpanMin > 0)
+          ? (activeMinutes / workSpanMin * 100.0).clamp(0, 100)
+          : null;
+
+      final shiftText = staff.usesBusinessHours
+          ? '${business?.openTime ?? '—'}–${business?.closeTime ?? '—'}'
+          : '${staff.shiftStart ?? '—'}–${staff.shiftEnd ?? '—'}';
+
+      return (
+        staff: staff,
+        shiftText: shiftText,
+        daysActive: daysActive,
+        servicesCount: logs.length,
+        firstStart: firstStart,
+        lastEnd: lastEnd,
+        workSpanMin: workSpanMin,
+        activeMinutes: activeMinutes,
+        idleMin: idleMin,
+        utilizationPct: utilizationPct,
+      );
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Live Attendance Status KPIs
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = 10.0;
+            final cols = constraints.maxWidth >= 700 ? 4 : 2;
+            final itemWidth =
+                (constraints.maxWidth - spacing * (cols - 1)) / cols;
+            final tiles = [
+              _KpiTile(
+                label: 'Active Staff',
+                value: '${staffList.length}',
+                subtext: 'Total registered',
+                icon: Icons.groups_outlined,
+                accent: const Color(0xFF0F766E),
+              ),
+              _KpiTile(
+                label: 'Marked In',
+                value: '$inCount',
+                subtext: 'Live current status',
+                icon: Icons.check_circle_outline_rounded,
+                accent: const Color(0xFF027A48),
+              ),
+              _KpiTile(
+                label: 'On Break',
+                value: '$breakCount',
+                subtext: 'Temporarily away',
+                icon: Icons.coffee_outlined,
+                accent: const Color(0xFFB54708),
+              ),
+              _KpiTile(
+                label: 'On Leave',
+                value: '$leaveCount',
+                subtext: 'Absent today',
+                icon: Icons.event_busy_outlined,
+                accent: const Color(0xFFB42318),
+              ),
+            ];
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: [
+                for (final t in tiles) SizedBox(width: itemWidth, child: t),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+
+        // Staff Attendance & Utilization Table
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Staff Attendance & Work Span',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Live In/Break/Leave status, scheduled shift, active days, first-to-last service span, hands-on time, and idle gap',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+                ),
+                const SizedBox(height: 12),
+                if (rows.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'No active staff members found.',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF66756F)),
+                      ),
+                    ),
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowColor: WidgetStateProperty.all(
+                        const Color(0xFFF2F6F4),
+                      ),
+                      columnSpacing: 16,
+                      columns: const [
+                        DataColumn(label: Text('Staff')),
+                        DataColumn(label: Text('Live Status')),
+                        DataColumn(label: Text('Shift')),
+                        DataColumn(label: Text('Days Active'), numeric: true),
+                        DataColumn(label: Text('Services'), numeric: true),
+                        DataColumn(label: Text('First Start')),
+                        DataColumn(label: Text('Last End')),
+                        DataColumn(label: Text('Hands-On')),
+                        DataColumn(label: Text('Idle Gap')),
+                        DataColumn(label: Text('Utilization')),
+                      ],
+                      rows: [
+                        for (final r in rows)
+                          DataRow(
+                            cells: [
+                              DataCell(
+                                Text(
+                                  r.staff.staffCode == null
+                                      ? r.staff.name
+                                      : '${r.staff.name} (${r.staff.staffCode})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                _AttendanceStatusBadge(
+                                  status: r.staff.attendanceStatus,
+                                ),
+                              ),
+                              DataCell(Text(r.shiftText)),
+                              DataCell(Text('${r.daysActive}')),
+                              DataCell(Text('${r.servicesCount}')),
+                              DataCell(Text(_formatClock(r.firstStart))),
+                              DataCell(Text(_formatClock(r.lastEnd))),
+                              DataCell(
+                                Text(
+                                  r.activeMinutes > 0
+                                      ? _formatDuration(r.activeMinutes)
+                                      : '—',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              DataCell(Text(_formatDuration(r.idleMin))),
+                              DataCell(
+                                Text(
+                                  r.utilizationPct == null
+                                      ? '—'
+                                      : '${r.utilizationPct!.toStringAsFixed(0)}%',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: r.utilizationPct == null
+                                        ? const Color(0xFF66756F)
+                                        : (r.utilizationPct! >= 70
+                                            ? const Color(0xFF027A48)
+                                            : const Color(0xFFB54708)),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Note: Attendance status shows each staff member\'s live In/Break/Leave state. First Start / Last End / Idle Gap are derived from actual completed services. Dedicated historical clock-in/break punch logs are not stored yet.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF66756F),
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Active Hands-On Utilization Graph (Today)
+        if (report.range == AnalyticsRange.today)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Today\'s Hands-On Utilization',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Active service time as a percentage of each staff member\'s first-to-last service span',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF52605A)),
+                  ),
+                  const SizedBox(height: 14),
+                  for (final r in rows) ...[
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 110,
+                          child: Text(
+                            r.staff.name,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: ((r.utilizationPct ?? 0) / 100)
+                                  .clamp(0.0, 1.0),
+                              minHeight: 14,
+                              backgroundColor: const Color(0xFFE6ECE9),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                (r.utilizationPct ?? 0) >= 70
+                                    ? const Color(0xFF027A48)
+                                    : const Color(0xFF0F766E),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 52,
+                          child: Text(
+                            r.utilizationPct == null
+                                ? '—'
+                                : '${r.utilizationPct!.toStringAsFixed(0)}%',
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildStaffComparisonGraphs(AnalyticsReport report) {
     final maxStaffRev = report.staffStats.fold<double>(
       0,
       (m, s) => s.revenueAttributed > m ? s.revenueAttributed : m,
@@ -996,30 +1421,6 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
             ? s.servicesCompleted
             : s.customersServed;
         return localMax > m ? localMax : m;
-      },
-    );
-    final timedServices = report.topServices
-        .where((s) => s.avgActualMinutes != null || s.expectedMinutes != null)
-        .toList();
-    final maxSvcTime = timedServices.fold<double>(
-      0,
-      (m, s) {
-        final a = s.avgActualMinutes ?? 0;
-        final e = s.expectedMinutes ?? 0;
-        final top = a > e ? a : e;
-        return top > m ? top : m;
-      },
-    );
-    final timedMatrix = report.staffServiceMatrix
-        .where((m) => m.avgActualMinutes != null || m.expectedMinutes != null)
-        .toList();
-    final maxMatrixTime = timedMatrix.fold<double>(
-      0,
-      (m, row) {
-        final a = row.avgActualMinutes ?? 0;
-        final e = row.expectedMinutes ?? 0;
-        final top = a > e ? a : e;
-        return top > m ? top : m;
       },
     );
 
@@ -1172,7 +1573,38 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 14),
+      ],
+    );
+  }
+
+  Widget _buildServiceTimingGraphs(AnalyticsReport report) {
+    final timedServices = report.topServices
+        .where((s) => s.avgActualMinutes != null || s.expectedMinutes != null)
+        .toList();
+    final maxSvcTime = timedServices.fold<double>(
+      0,
+      (m, s) {
+        final a = s.avgActualMinutes ?? 0;
+        final e = s.expectedMinutes ?? 0;
+        final top = a > e ? a : e;
+        return top > m ? top : m;
+      },
+    );
+    final timedMatrix = report.staffServiceMatrix
+        .where((m) => m.avgActualMinutes != null || m.expectedMinutes != null)
+        .toList();
+    final maxMatrixTime = timedMatrix.fold<double>(
+      0,
+      (m, row) {
+        final a = row.avgActualMinutes ?? 0;
+        final e = row.expectedMinutes ?? 0;
+        final top = a > e ? a : e;
+        return top > m ? top : m;
+      },
+    );
+
+    return Column(
+      children: [
 
         // 3. Actual vs Expected Service Time Comparison
         Card(
@@ -1822,6 +2254,36 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AttendanceStatusBadge extends StatelessWidget {
+  const _AttendanceStatusBadge({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, bg, fg) = switch (status) {
+      'in' => ('IN', const Color(0xFFECFDF3), const Color(0xFF027A48)),
+      'break' => ('BREAK', const Color(0xFFFFFAEB), const Color(0xFFB54708)),
+      _ => ('LEAVE', const Color(0xFFFEF3F2), const Color(0xFFB42318)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: fg,
+        ),
+      ),
     );
   }
 }
