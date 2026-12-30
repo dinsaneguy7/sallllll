@@ -109,35 +109,217 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     });
   }
 
-  void _onTapTreeNode(ServiceNode node) {
+  Future<void> _onTapTreeNode({
+    required ServiceNode node,
+    required AppController controller,
+    required DateTime now,
+    required String? excludeCustomerId,
+  }) async {
     if (node.hasChildren) return;
+    final existingIdx =
+        _selections.indexWhere((s) => s.serviceNodeId == node.id);
+    final currentStaffId =
+        existingIdx >= 0 ? _selections[existingIdx].preferredStaffId : null;
+
+    final result = await _showStaffPickerSheet(
+      context: context,
+      node: node,
+      controller: controller,
+      now: now,
+      excludeCustomerId: excludeCustomerId,
+      isAlreadyAdded: existingIdx >= 0,
+      currentStaffId: currentStaffId,
+    );
+    if (!mounted || result == null) return;
+
     setState(() {
       _errorText = null;
-      final existingIdx =
-          _selections.indexWhere((s) => s.serviceNodeId == node.id);
-      if (existingIdx >= 0) {
-        _selections.removeAt(existingIdx);
+      final idx = _selections.indexWhere((s) => s.serviceNodeId == node.id);
+      if (result.removed) {
+        if (idx >= 0) _selections.removeAt(idx);
+      } else if (idx >= 0) {
+        _selections[idx] = QueueServiceSelection(
+          serviceNodeId: node.id,
+          preferredStaffId: result.staffId,
+        );
       } else {
-        _selections.add(QueueServiceSelection(serviceNodeId: node.id));
+        _selections.add(QueueServiceSelection(
+          serviceNodeId: node.id,
+          preferredStaffId: result.staffId,
+        ));
       }
     });
+  }
+
+  Future<({bool removed, String? staffId})?> _showStaffPickerSheet({
+    required BuildContext context,
+    required ServiceNode node,
+    required AppController controller,
+    required DateTime now,
+    required String? excludeCustomerId,
+    required bool isAlreadyAdded,
+    required String? currentStaffId,
+  }) {
+    final allNodes = controller.serviceNodes;
+    final path = ServiceTreeService.fullPath(allNodes, node.id);
+    final price = ServiceTreeService.effectivePrice(allNodes, node);
+    final range = ServiceTreeService.durationRange(node);
+    final imgs = ServiceTreeService.effectiveImages(
+      allNodes,
+      controller.serviceNodeImages,
+      node,
+    );
+    final thumb = imgs.isEmpty ? null : imgs.first;
+    final previews = QueueEngine.staffQueuePreviewsForLeaf(
+      business: controller.business,
+      staffList: controller.staffList,
+      allNodes: allNodes,
+      allPermissions: controller.permissions,
+      customers: controller.queueCustomers,
+      leafNodeId: node.id,
+      now: now,
+      excludeCustomerId: excludeCustomerId,
+    );
+    final fastest = previews.isEmpty ? null : previews.first;
+    final anyoneSub = fastest == null
+        ? 'No staff checked in'
+        : fastest.shortAvailabilityLabel;
+
+    return showModalBottomSheet<({bool removed, String? staffId})>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    ServiceImageThumbnail(
+                      image: thumb,
+                      width: 46,
+                      height: 46,
+                      borderRadius: 10,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            node.name,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              path,
+                              if (price != null) 'Price: $price',
+                              if (range != null) range.formatLabel(),
+                            ].join(' • '),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF52605A),
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isAlreadyAdded)
+                      TextButton.icon(
+                        onPressed: () => Navigator.pop(
+                          ctx,
+                          (removed: true, staffId: null),
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFFB42318),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        label: const Text('Remove'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Pick staff for this service:',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F514B),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _StaffOptionTile(
+                      title: 'Anyone (Fastest)',
+                      subtitle: anyoneSub,
+                      dotColor: fastest == null
+                          ? const Color(0xFFB54708)
+                          : (fastest.isBusy
+                              ? const Color(0xFF2563EB)
+                              : const Color(0xFF059669)),
+                      selected: isAlreadyAdded && currentStaffId == null,
+                      onTap: () => Navigator.pop(
+                        ctx,
+                        (removed: false, staffId: null),
+                      ),
+                    ),
+                    for (final p in previews)
+                      _StaffOptionTile(
+                        title: p.staff.name,
+                        subtitle: p.shortAvailabilityLabel,
+                        dotColor: p.isRunningLate
+                            ? const Color(0xFFDC2626)
+                            : (p.isBusy
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFF059669)),
+                        selected: isAlreadyAdded && currentStaffId == p.staff.id,
+                        onTap: () => Navigator.pop(
+                          ctx,
+                          (removed: false, staffId: p.staff.id),
+                        ),
+                      ),
+                  ],
+                ),
+                if (previews.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'No eligible staff are currently checked in for this service. Tap "Anyone (Fastest)" to still add it.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFFB54708)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _removeServiceAt(int index) {
     setState(() {
       _errorText = null;
       _selections.removeAt(index);
-    });
-  }
-
-  void _setStaffForService(int index, String? staffId) {
-    setState(() {
-      _errorText = null;
-      final current = _selections[index];
-      _selections[index] = QueueServiceSelection(
-        serviceNodeId: current.serviceNodeId,
-        preferredStaffId: staffId,
-      );
     });
   }
 
@@ -580,16 +762,93 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                     )
                   else
                     for (var i = 0; i < _selections.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 12),
-                      _SelectedServiceStaffCard(
-                        selection: _selections[i],
-                        controller: controller,
-                        now: now,
-                        excludeCustomerId: excludeId,
-                        onRemove: () => _removeServiceAt(i),
-                        onSelectStaff: (staffId) =>
-                            _setStaffForService(i, staffId),
-                      ),
+                      if (i > 0) const SizedBox(height: 8),
+                      Builder(builder: (_) {
+                        final sel = _selections[i];
+                        final node = allNodes
+                            .where((n) => n.id == sel.serviceNodeId)
+                            .firstOrNull;
+                        final staffName = sel.preferredStaffId == null
+                            ? 'Anyone (Fastest)'
+                            : (controller.staffList
+                                    .where((s) => s.id == sel.preferredStaffId)
+                                    .firstOrNull
+                                    ?.name ??
+                                'Preferred');
+                        final price = node == null
+                            ? null
+                            : ServiceTreeService.effectivePrice(allNodes, node);
+                        final range = node == null
+                            ? null
+                            : ServiceTreeService.durationRange(node);
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF9FBFA),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFFCCE0DA),
+                              width: 1.1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      node?.name ?? 'Service',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      [
+                                        'Staff: $staffName',
+                                        if (price != null) 'Price: $price',
+                                        if (range != null) range.formatLabel(),
+                                      ].join(' • '),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFF52605A),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (node != null)
+                                TextButton(
+                                  onPressed: () => _onTapTreeNode(
+                                    node: node,
+                                    controller: controller,
+                                    now: now,
+                                    excludeCustomerId: excludeId,
+                                  ),
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  child: const Text('Change'),
+                                ),
+                              IconButton(
+                                tooltip: 'Remove service',
+                                onPressed: () => _removeServiceAt(i),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: Color(0xFFB42318),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
                     ],
                 ],
               ),
@@ -624,8 +883,11 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                     )
                   else
                     ..._buildExpandedTreeNodes(
+                      controller: controller,
                       allNodes: allNodes,
                       allImages: allImages,
+                      now: now,
+                      excludeCustomerId: excludeId,
                       parentId: null,
                       depth: 0,
                     ),
@@ -639,8 +901,11 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
   }
 
   List<Widget> _buildExpandedTreeNodes({
+    required AppController controller,
     required List<ServiceNode> allNodes,
     required List<ServiceNodeImage> allImages,
+    required DateTime now,
+    required String? excludeCustomerId,
     required String? parentId,
     required int depth,
   }) {
@@ -697,14 +962,29 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
         );
         widgets.addAll(
           _buildExpandedTreeNodes(
+            controller: controller,
             allNodes: allNodes,
             allImages: allImages,
+            now: now,
+            excludeCustomerId: excludeCustomerId,
             parentId: node.id,
             depth: depth + 1,
           ),
         );
       } else {
-        final isSelected = _selections.any((s) => s.serviceNodeId == node.id);
+        final existingSel = _selections
+            .where((s) => s.serviceNodeId == node.id)
+            .firstOrNull;
+        final isSelected = existingSel != null;
+        final selectedStaffLabel = existingSel == null
+            ? null
+            : (existingSel.preferredStaffId == null
+                ? 'Anyone'
+                : (controller.staffList
+                        .where((s) => s.id == existingSel.preferredStaffId)
+                        .firstOrNull
+                        ?.name ??
+                    'Staff'));
         final price = ServiceTreeService.effectivePrice(allNodes, node);
         final range = ServiceTreeService.durationRange(node);
         widgets.add(
@@ -712,7 +992,12 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
             padding: EdgeInsets.only(left: indent, bottom: 8),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => _onTapTreeNode(node),
+              onTap: () => _onTapTreeNode(
+                node: node,
+                controller: controller,
+                now: now,
+                excludeCustomerId: excludeCustomerId,
+              ),
               child: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
@@ -769,9 +1054,9 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                           color: const Color(0xFF0F766E),
                           borderRadius: BorderRadius.circular(999),
                         ),
-                        child: const Text(
-                          'Added',
-                          style: TextStyle(
+                        child: Text(
+                          selectedStaffLabel ?? 'Added',
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -795,168 +1080,6 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
       }
     }
     return widgets;
-  }
-}
-
-class _SelectedServiceStaffCard extends StatelessWidget {
-  const _SelectedServiceStaffCard({
-    required this.selection,
-    required this.controller,
-    required this.now,
-    required this.excludeCustomerId,
-    required this.onRemove,
-    required this.onSelectStaff,
-  });
-
-  final QueueServiceSelection selection;
-  final AppController controller;
-  final DateTime now;
-  final String? excludeCustomerId;
-  final VoidCallback onRemove;
-  final ValueChanged<String?> onSelectStaff;
-
-  @override
-  Widget build(BuildContext context) {
-    final allNodes = controller.serviceNodes;
-    final node =
-        allNodes.where((n) => n.id == selection.serviceNodeId).firstOrNull;
-    final path =
-        ServiceTreeService.fullPath(allNodes, selection.serviceNodeId);
-    final price = node == null
-        ? null
-        : ServiceTreeService.effectivePrice(allNodes, node);
-    final range = node == null ? null : ServiceTreeService.durationRange(node);
-    final imgs = node == null
-        ? const <ServiceNodeImage>[]
-        : ServiceTreeService.effectiveImages(
-            allNodes,
-            controller.serviceNodeImages,
-            node,
-          );
-    final thumb = imgs.isEmpty ? null : imgs.first;
-
-    final previews = QueueEngine.staffQueuePreviewsForLeaf(
-      business: controller.business,
-      staffList: controller.staffList,
-      allNodes: allNodes,
-      allPermissions: controller.permissions,
-      customers: controller.queueCustomers,
-      leafNodeId: selection.serviceNodeId,
-      now: now,
-      excludeCustomerId: excludeCustomerId,
-    );
-
-    final fastest = previews.isEmpty ? null : previews.first;
-    final anyoneSub = fastest == null
-        ? 'No staff checked in'
-        : fastest.shortAvailabilityLabel;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FBFA),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFCCE0DA), width: 1.2),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              ServiceImageThumbnail(
-                image: thumb,
-                width: 44,
-                height: 44,
-                borderRadius: 10,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      node?.name ?? 'Service',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14.5,
-                      ),
-                    ),
-                    Text(
-                      [
-                        path,
-                        if (price != null) 'Price: $price',
-                        if (range != null) range.formatLabel(),
-                      ].join(' • '),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF52605A),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Remove service',
-                onPressed: onRemove,
-                icon: const Icon(
-                  Icons.close_rounded,
-                  size: 20,
-                  color: Color(0xFFB42318),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Choose staff for this service:',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF33413C),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _StaffOptionTile(
-                title: 'Anyone (Fastest)',
-                subtitle: anyoneSub,
-                dotColor: fastest == null
-                    ? const Color(0xFFB54708)
-                    : (fastest.isBusy
-                        ? const Color(0xFF2563EB)
-                        : const Color(0xFF059669)),
-                selected: selection.preferredStaffId == null,
-                onTap: () => onSelectStaff(null),
-              ),
-              for (final p in previews)
-                _StaffOptionTile(
-                  title: p.staff.name,
-                  subtitle: p.shortAvailabilityLabel,
-                  dotColor: p.isRunningLate
-                      ? const Color(0xFFDC2626)
-                      : (p.isBusy
-                          ? const Color(0xFF2563EB)
-                          : const Color(0xFF059669)),
-                  selected: selection.preferredStaffId == p.staff.id,
-                  onTap: () => onSelectStaff(p.staff.id),
-                ),
-            ],
-          ),
-          if (previews.isEmpty) ...[
-            const SizedBox(height: 6),
-            const Text(
-              'No eligible staff are currently checked in for this service. You can still join the queue.',
-              style: TextStyle(fontSize: 11.5, color: Color(0xFFB54708)),
-            ),
-          ],
-        ],
-      ),
-    );
   }
 }
 

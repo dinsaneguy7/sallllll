@@ -4,7 +4,7 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 UX polish (`SC-019` pending CI push)** on top of `SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, `No issues found!`, live on Netlify). `SC-019` pins `New Customer` + `Staff Login` above queue, keeps `Staff Status` always visible (split-view on wide screens, compact strip + tabs on mobile), collapses >3 service rows per card, and adds a sticky Confirm bar on `CustomerKioskScreen`. **0 open bugs.**
+- **Phase:** **Phase 4 UX polish (`SC-019` `ed013db` + `SC-020` pending push)** on top of `SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, `No issues found!`). `SC-019` fixes Dashboard & sticky Kiosk Confirm UX; `SC-020` adds direct staff-picker bottom sheet on tapping `+` in Kiosk + compact selected summary. **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.8` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers` payment snapshot fields: `payment_status`, `subtotal_amount`, `discount_type`, `discount_value`, `discount_amount`, `final_amount`, `payment_method`, `payment_note`, `paid_at` — legacy `done` rows default to `paid`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
@@ -47,7 +47,8 @@
 - `2026-12-30`: Fixed 6 premature dialog `TextEditingController.dispose()` calls + 4 `DropdownButtonFormField` `isExpanded: true` guards (`39dd4cf`, CI `52652198359`, `releasev0.001.22`, `E-018` / `FIX-007`) — pending user re-test on Netlify.
 - `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
 - `2026-12-30`: Implemented & verified **`SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, 5m23s)** green (`No issues found!`, Web + APK + Netlify live) + created `features.md`.
-- `2026-12-30`: Implemented **`SC-019` (Dashboard & Kiosk UX)**: pinned `New Customer`/`Staff Login`, side-by-side wide layout & mobile staff strip + tabs, collapsible >3 service rows, sticky Kiosk confirm bar (ready to commit & push to CI).
+- `2026-12-30`: Implemented & pushed **`SC-019` (`ed013db`, CI `52663704920`)**: pinned `New Customer`/`Staff Login`, wide split-view + mobile staff strip/tabs, collapsible >3 service rows, sticky Kiosk confirm bar.
+- `2026-12-30`: Implemented **`SC-020` (Kiosk direct staff-picker sheet)**: tapping `+` opens modal bottom sheet with live staff availability; Section 2 compacted to summary rows; removed unused `_SelectedServiceStaffCard`.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
