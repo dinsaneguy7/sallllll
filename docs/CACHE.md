@@ -4,76 +4,64 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 Attendance Punch Logs (`SC-028` / `v1.10`)** on top of `SC-027` (`eeac3d0`, CI `52678457047` green). **0 open bugs.**
+- **Phase:** **v2.0 Milestone 2 (`SC-030`)** on top of `SC-029` (`60bdc53`, CI `52800437754` green). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
-- **Schema Version:** `v1.10` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds `kk_attendance_logs` on top of `v1.9`).
+- **Schema Version:** Local `v1.10` (`AppDatabase` via `LocalDatabase` `shared_preferences` JSON tables + `kk_sync_config`) | Remote Supabase `v2.0` (12 multi-tenant/multi-branch tables, RLS enabled, `anon` helper execute revoked, Realtime publication active).
+- **Supabase Project:** `KioskKhata` (`utauiiigbpkaqheypemq`, `ap-southeast-1`, Postgres 17.12, `https://utauiiigbpkaqheypemq.supabase.co`, `ACTIVE_HEALTHY`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md) | [features.md](../features.md).
-- **Deferred Scope:** Staff payments/payroll, commissions, formal receipts, cloud sync, face recognition/biometrics. (Admin revenue/staff analytics implemented in `SC-025`.)
-- **Errors Status:** **0 open bugs.** `E-016`, `E-017` (`FIX-006` / `1eaf1fe`), and `E-018` (`FIX-007` / `39dd4cf`, pending live user re-test on Netlify) recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Commit & push `SC-028`, verify CI green, then align on **Online Cloud Sync** architecture (Supabase vs Firebase vs custom API) per user answer.
+- **Deferred Scope:** Staff payments/payroll, commissions, formal receipts, face recognition/biometrics, Supabase Auth user signup/onboarding wizard & multi-branch switcher UI.
+- **Errors Status:** **0 open bugs.** `E-016`–`E-018` recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
+- **Next Step:** Verify `SC-030` CI build green, then build **Milestone 3**: Supabase Auth onboarding/tenant provisioning flow, branch switcher, and end-to-end live multi-device sync testing.
 
 ## Key Invariants (Quick Ref)
+- **Sync Modes (`SyncMode`):** `offline_only` (zero network calls), `hybrid` (default — local write first, debounced push/pull + graceful offline fallback), `cloud_only` (fails closed when unreachable).
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
 - **Price & Duration:** `effectivePrice(leaf) = nearestAncestorWithSamePrice?.commonPrice ?? leaf.ownPrice`. Fixed → `[dur, dur]`. Dynamic → `[min, max + buffer]`.
 - **Permissions:** Stored ONLY as `(staff_id, leaf_node_id)`. Branch states (`checked` / `unchecked` / `mixed`) are derived.
 - **Delete Guards (`E-007b`):** `softDeleteSubtree()` & `deactivateStaff()` block deletion while referenced by waiting/active queue rows.
-- **Admin & Staff Auth:** Salted iterated HMAC-SHA256 (`PinHasher`, 10k iterations) for both Owner PINs and Staff passwords. Live store auto-opens `OwnerDashboardScreen` without PIN; Setup Hub requires Owner PIN. Staff get auto-generated `staff_code` (`S-01`, `S-02`, ...). Go Live requires zero blocking readiness errors + valid owner PIN.
-- **Presence & ETA (`QueueEngine`):** `isStaffPresent()` enforces `isActive`, `attendanceStatus == 'in'`, business `offDays`, and overnight shifts (`shiftStart > shiftEnd`). Tokens partition by local `service_date` (`YYYY-MM-DD`). Greedy assignment by `[worstEnd, bestEnd]`. `startCustomer()` enforces `firstWaitingForStaff(staffId)?.id == customerId`.
+- **Admin & Staff Auth:** Salted iterated HMAC-SHA256 (`PinHasher`, 10k iterations) for both Owner PINs and Staff passwords. Live store auto-opens `OwnerDashboardScreen` without PIN; Setup Hub requires Owner PIN.
+- **Presence & ETA (`QueueEngine`):** `isStaffPresent()` enforces `isActive`, `attendanceStatus == 'in'`, business `offDays`, and overnight shifts. Greedy assignment by `[worstEnd, bestEnd]`.
 
 ## Code Map (`lib/` & `test/`)
 | Path | Responsibility |
 |---|---|
-| `pubspec.yaml`, `.github/workflows/flutter_ci.yml` | Minimal deps (`camera`, `crypto`, `shared_preferences`, `image_picker`, `http`) & CI-only build/test/analyze |
-| `lib/main.dart`, `lib/app/{app,routes}.dart` | Boot (auto-opens Dashboard when live), Material 3 offline theme, `AppScope`, routes including `/dashboard`, `/kiosk`, `/staff-login` |
-| `lib/core/db/{app,local}_database.dart` | `AppDatabase` (`v1.3` contract + queue tables) + `InMemoryDatabase` + `shared_preferences` adapter |
+| `pubspec.yaml`, `.github/workflows/flutter_ci.yml` | Minimal deps (`camera`, `crypto`, `shared_preferences`, `image_picker`, `http`, `material_ui`, `web_socket_channel`) & CI-only build/test/analyze |
+| `supabase/migrations/20261230000001_v2_multitenant_schema.sql` | 12-table multi-tenant/multi-branch Postgres schema + RLS + Realtime publication |
+| `lib/main.dart`, `lib/app/{app,routes}.dart` | Boot (auto-opens Dashboard when live), Material 3 offline theme, `AppScope`, routes incl. `/dashboard`, `/kiosk`, `/analytics`, `/settings/sync` |
+| `lib/core/db/{app,local}_database.dart` | `AppDatabase` (`v1.10` + `kk_sync_config`) + `InMemoryDatabase` + `shared_preferences` adapter |
+| `lib/core/sync/sync_config.dart` | `SyncMode` (`offlineOnly`/`hybrid`/`cloudOnly`), `DeviceRole`, `SyncConfig` JSON codec |
+| `lib/core/sync/sync_mappers.dart` | Pure bidirectional mappers between local v1.10 Dart models & Supabase v2.0 rows |
+| `lib/core/sync/supabase_rest_client.dart` | Cross-platform `package:http` PostgREST + Auth client (`signInWithPassword`, `upsertRows`, `fetchRows`, `checkHealth`) |
+| `lib/core/sync/supabase_realtime_listener.dart` | Phoenix v1.0.0 WebSocket Realtime listener (`postgres_changes` scoped by `branch_id`) |
+| `lib/core/sync/sync_engine.dart` | Orchestrates Offline-Only / Hybrid / Cloud-Only sync, debounced push/pull, last-write-wins, Realtime trigger |
 | `lib/core/security/pin_hasher.dart`, `lib/core/validation/validators.dart` | PIN hashing/verify, phone/PIN/email/HH:MM/shift validators |
-| `lib/domain/models/models.dart` | Business, Owner, Staff, ServiceNode, ServiceNodeImage, DailyCounter, QueueCustomer, QueueEstimate, QueueSnapshot |
-| `lib/domain/services/{auth,business,service_tree,staff,readiness,image_cache}_service.dart` | Domain CRUD, inheritance, image caching, active-queue delete guards (`E-007b`), readiness checks |
-| `lib/domain/services/queue_engine.dart` | `isStaffPresent` (off-days/overnight), `computeSnapshot` (greedy ETA, positions, badges, late flags), `registerCustomer`, `changeService`, `startCustomer`, `completeCustomer`, `markLeft`, `setStaffAttendance` |
-| `lib/domain/services/app_controller.dart` | App-wide `ChangeNotifier`, `goLive()` PIN gate, queue mutations, `queueSnapshot()` |
-| `lib/presentation/welcome/welcome_screen.dart` | Register/Login + `Customer Kiosk` shortcut when `isLive` |
-| `lib/presentation/auth/admin_{register,login}_screen.dart` | Admin & co-owner registration and PIN login |
-| `lib/presentation/setup/*.dart` | Setup Hub (with Live Dashboard/Kiosk tiles), Business, Service Tree/Form, Staff/Link, Co-Owners, Preview + Go Live PIN gate |
-| `lib/presentation/widgets/service_image_thumbnail.dart`, `customer_avatar.dart` | Offline-first thumbnail widget (`cachedBase64` preferred) & tappable-to-zoom guest photo avatar (`v1.9`) |
-| `lib/presentation/kiosk/customer_kiosk_screen.dart` | Name input (`E-002`), multi-service selection with per-service staff picker (live busy/min-wait/queue-# preview), `T-XXX` ticket, full Edit Booking mode (`SC-012`) |
-| `lib/domain/services/analytics_service.dart` | Pure offline analytics engine (`SC-025`): revenue, trends, payment shares, prorated staff revenue, actual vs expected time, Performer of the Day (0–100 score) |
-| `lib/presentation/analytics/admin_analytics_screen.dart` | Owner PIN-gated Admin Analytics dashboard (`/analytics`): KPIs, Performer card, trend bar chart, payment breakdown, staff leaderboard, top services, operational insights |
-| `lib/presentation/dashboard/owner_dashboard_screen.dart` | Top rounded Queue List panel (all service/staff lines + `Edit` button), live counts, `New Customer` + `Staff Login` buttons, PIN-gated Analytics & Setup Hub icons, 2-column Staff Status grid |
-| `lib/presentation/staff/staff_{login,status}_screen.dart` | Offline Staff ID + password login and self-service `in` / `break` / `leave` status screen |
-| `test/*_test.dart` (10 files) | `pin_hasher`, `auth_service`, `service_tree_service`, `staff_permissions`, `staff_auth`, `readiness_service`, `image_cache_service`, `queue_engine`, `analytics_service`, `attendance_log` |
+| `lib/domain/models/models.dart` | Business, Owner, Staff, ServiceNode, ServiceNodeImage, DailyCounter, QueueCustomer, AttendanceLog, QueueSnapshot |
+| `lib/domain/services/*.dart` | `auth`, `business`, `service_tree`, `staff`, `readiness`, `image_cache`, `queue_engine`, `analytics_service`, `app_controller` |
+| `lib/presentation/settings/sync_settings_screen.dart` | `/settings/sync`: SyncMode selector cards, Supabase URL/key/tenant/branch/device config, Auth sign-in, live Sync/Realtime status |
+| `lib/presentation/setup/*.dart` | Setup Hub (incl. Cloud Sync & Mode, Analytics, Dashboard, Kiosk tiles), Business, Service Tree/Form, Staff/Link, Co-Owners, Preview |
+| `lib/presentation/{welcome,auth,kiosk,dashboard,analytics,staff}/*.dart` | Welcome, Admin auth, Kiosk (multi-service + edit), Dashboard, Analytics (6 tabs), Staff login/status |
+| `test/*_test.dart` (12 files) | Existing 10 suites + `sync_config_test.dart` + `sync_engine_test.dart` |
 
-## Session Memory (Rolling, max 5 bullets)
-- `2026-12-22`: Verified **`SC-017` (`v1.7` / `3701e46`, CI `50956879691`, `releasev0.001.20`)** green (32 tests passed, Netlify live): same hands-on staff can start multiple services on the same customer.
-- `2026-12-22`: Migrated 20 files to `material_ui: ^1.14.0` (`1eaf1fe`, CI `50963038001`, `releasev0.001.21`, `E-017` / `FIX-006`) — **`No issues found!`** in `flutter analyze`.
-- `2026-12-30`: Fixed 6 premature dialog `TextEditingController.dispose()` calls + 4 `DropdownButtonFormField` `isExpanded: true` guards (`39dd4cf`, CI `52652198359`, `releasev0.001.22`, `E-018` / `FIX-007`) — pending user re-test on Netlify.
-- `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
-- `2026-12-30`: Implemented & verified **`SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, 5m23s)** green (`No issues found!`, Web + APK + Netlify live) + created `features.md`.
-- `2026-12-30`: Verified **`SC-019`–`SC-021` (`8fc05ff`, CI `52665789036`)** green on Netlify.
-- `2026-12-30`: Implemented **`SC-023`**: Kiosk ticket card shows itemized service prices + **Total Price** with **Edit Services** & **Done** (goes directly to Dashboard). CI `52672204858` green.
-- `2026-12-30`: Verified **`SC-024` (`cc7d2d5`, CI `52673507831`)** green: checkout charges **only completed (`done`) services** (`completedOnly: true`) + **`Cancel Remaining`** dialog.
-- `2026-12-30`: Implemented & verified **`SC-025` (`8dac990`, CI `52676905692`)** green: offline-first **Admin Analytics Dashboard** (`/analytics`).
-- `2026-12-30`: Implemented **`SC-026` (`22549e2`)** micro-level tables & graphs.
+## Session Memory (Rolling, max 6 bullets)
 - `2026-12-30`: Verified **`SC-027` (`eeac3d0`, CI `52678457047`)** green: 6 analytics headers (**Overview**, **Revenue**, **Staff**, **Attendance**, **Services**, **Micro**).
-- `2026-12-30`: Implemented **`SC-028` (`v1.10`)**: Historical **Attendance Punch Logs** (`kk_attendance_logs`) with true Clock In / Break Total / Last Leave / Punch Log table & `test/attendance_log_test.dart`.
+- `2026-12-30`: Verified **`SC-028` (`797149b`, CI `52796931267`)** green: Historical **Attendance Punch Logs** (`kk_attendance_logs`) + `test/attendance_log_test.dart`.
+- `2026-12-30`: Verified **`SC-029` (`60bdc53`, CI `52800437754`)** green: Supabase project `KioskKhata` (`utauiiigbpkaqheypemq`) provisioned with 12-table schema, RLS, Realtime; added `sync_config.dart` + `sync_config_test.dart`.
+- `2026-12-30`: Updated `docs/STRUCTURAL_CHANGES.md` & `docs/CACHE.md` with `SC-029` and `SC-030` (bypassed Google Drive mmap lock via `Copy-Item`).
+- `2026-12-30`: Implemented **`SC-030` (`v2.0` Milestone 2)**: `SyncConfig` persistence (`kk_sync_config`), `SyncMode` selector & Supabase settings UI (`/settings/sync`), `SyncMappers`, `SupabaseRestClient`, `SupabaseRealtimeListener`, `SyncEngine`, and `test/sync_engine_test.dart`.
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
-Resume KioskKhata in g:\My Drive\Kiosk.
-Follow AGENTS.md strictly:
-1. Read ONLY docs/CACHE.md first (do NOT read KioskKhata.html or append-only logs in full).
-2. Read specific lib/ or docs/ files only as needed.
-3. Flutter + Flutter Web builds, tests, `pub get`, `analyze`, and SDK installs run ONLY in GitHub Actions (never on my laptop).
-4. Log any concept/workflow/DB change in docs/STRUCTURAL_CHANGES.md, docs/UPDATES.md, and refresh docs/CACHE.md.
-5. Warn me and stop when this chat grows large (~15+ heavy turns or after a milestone).
+Resume KioskKhata v2.0 in g:\My Drive\Kiosk.
+Follow AGENTS.md strictly: read ONLY docs/CACHE.md first, and run ALL Flutter commands ONLY in GitHub Actions (never locally).
 
 Current state:
-- `main` HEAD is `8fc05ff` (CI `52665789036` building `SC-019` + `SC-020` + `SC-021`; Netlify preview: https://latest--merry-monstera-aee433.netlify.app).
-- `SC-018` (`v1.8` / `3585cba`) combined Pay & Complete checkout deployed & green.
-- `SC-019` (`ed013db`): pinned Dashboard `New Customer`/`Staff Login`, wide split-view + mobile staff strip/`Queue`/`Staff` tabs, collapsible >3 service rows, sticky Kiosk confirm bar.
-- `SC-020` (`c882776`): direct staff-picker bottom sheet on tapping `+` in Kiosk + compact Section 2 summary.
-- `SC-021` (`8fc05ff`): tap-to-minimize customer cards + `Minimize all` / `Expand all` in `Queue List` header.
-- 0 open bugs in docs/ERRORS_REMAINING.md. Untracked `db/schema.sql` left untouched.
+- main HEAD has SC-030 (v2.0 Milestone 2: SyncConfig persistence, SyncMode selector UI, SyncEngine, SupabaseRestClient, SupabaseRealtimeListener, SyncMappers, sync_engine_test.dart).
+- SC-029 (60bdc53, CI 52800437754) is green.
+- Dedicated Supabase project KioskKhata (utauiiigbpkaqheypemq, ap-southeast-1, Postgres 17.12, https://utauiiigbpkaqheypemq.supabase.co) is ACTIVE_HEALTHY with all 12 tables, RLS enabled, anon execute revoked on helpers, and Realtime active.
+- Untracked db/ left untouched.
 
-Task: Verify CI `52665789036` is green, hard-refresh Netlify (Ctrl+Shift+R), test `SC-018`–`SC-021`, and continue with polish / bug fixes / widget tests.
+Task:
+1. Verify SC-030 GitHub Actions CI run is green.
+2. Build Milestone 3: Supabase Auth onboarding / tenant & branch provisioning flow, branch switcher UI, and multi-device sync polish.
 ```

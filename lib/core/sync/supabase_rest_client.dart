@@ -1,0 +1,205 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Error raised by Supabase REST / Auth calls during sync or Cloud-Only mode.
+class SyncException implements Exception {
+  SyncException(
+    this.message, {
+    this.statusCode,
+    this.isOffline = false,
+  });
+
+  final String message;
+  final int? statusCode;
+  final bool isOffline;
+
+  @override
+  String toString() => message;
+}
+
+/// Lightweight, cross-platform Supabase Auth + PostgREST client built strictly
+/// on `package:http` (works on Android, Web, and VM unit tests with zero native
+/// plugin overhead).
+class SupabaseRestClient {
+  SupabaseRestClient({
+    required this.supabaseUrl,
+    required this.anonKey,
+    this.accessToken,
+    http.Client? httpClient,
+    this.timeout = const Duration(seconds: 12),
+  }) : _http = httpClient ?? http.Client();
+
+  final String supabaseUrl;
+  final String anonKey;
+  final String? accessToken;
+  final http.Client _http;
+  final Duration timeout;
+
+  String get _baseUrl {
+    final trimmed = supabaseUrl.trim();
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+
+  Map<String, String> _headers({String? prefer}) {
+    final bearer = (accessToken != null && accessToken!.trim().isNotEmpty)
+        ? accessToken!.trim()
+        : anonKey.trim();
+    return {
+      'apikey': anonKey.trim(),
+      'Authorization': 'Bearer $bearer',
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (prefer != null) 'Prefer': prefer,
+    };
+  }
+
+  /// Signs in an existing Supabase Auth user and returns the access token.
+  Future<String> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/auth/v1/token?grant_type=password');
+    final response = await _send(() => _http.post(
+          uri,
+          headers: {
+            'apikey': anonKey.trim(),
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'email': email.trim(),
+            'password': password,
+          }),
+        ));
+    final body = _decodeJsonMap(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        (body['error_description'] ?? body['msg'] ?? 'Supabase sign-in failed.')
+            .toString(),
+        statusCode: response.statusCode,
+      );
+    }
+    final token = body['access_token'] as String?;
+    if (token == null || token.isEmpty) {
+      throw SyncException('Supabase did not return an access token.');
+    }
+    return token;
+  }
+
+  /// Checks whether the Supabase project REST gateway is reachable.
+  Future<bool> checkHealth() async {
+    final uri = Uri.parse('$_baseUrl/rest/v1/');
+    try {
+      final response = await _http
+          .get(uri, headers: _headers())
+          .timeout(timeout);
+      // PostgREST returns 200 (OpenAPI) or 401 if anon access to schema is restricted;
+      // either proves the project endpoint is online and responding.
+      return response.statusCode >= 200 && response.statusCode < 500;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Upserts a batch of rows into a public table using PostgREST merge-duplicates.
+  Future<void> upsertRows(
+    String table,
+    List<Map<String, dynamic>> rows, {
+    String? onConflict,
+  }) async {
+    if (rows.isEmpty) return;
+    final query = onConflict == null || onConflict.isEmpty
+        ? null
+        : {'on_conflict': onConflict};
+    final uri = Uri.parse('$_baseUrl/rest/v1/$table')
+        .replace(queryParameters: query);
+
+    final response = await _send(() => _http.post(
+          uri,
+          headers: _headers(
+            prefer: 'resolution=merge-duplicates,return=minimal',
+          ),
+          body: jsonEncode(rows),
+        ));
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        'Push to $table failed (${response.statusCode}): ${_extractError(response.body)}',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  /// Fetches rows from a public table scoped to `tenantId` and `branchId`.
+  Future<List<Map<String, dynamic>>> fetchRows(
+    String table, {
+    required String tenantId,
+    required String branchId,
+    String branchColumn = 'branch_id',
+    String? updatedSinceIso,
+    String timestampColumn = 'updated_at',
+  }) async {
+    final params = <String, String>{
+      'select': '*',
+      'tenant_id': 'eq.$tenantId',
+      branchColumn: 'eq.$branchId',
+    };
+    if (updatedSinceIso != null && updatedSinceIso.trim().isNotEmpty) {
+      params[timestampColumn] = 'gt.${updatedSinceIso.trim()}';
+    }
+    final uri = Uri.parse('$_baseUrl/rest/v1/$table')
+        .replace(queryParameters: params);
+
+    final response = await _send(() => _http.get(uri, headers: _headers()));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        'Pull from $table failed (${response.statusCode}): ${_extractError(response.body)}',
+        statusCode: response.statusCode,
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) return const [];
+    return decoded
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<http.Response> _send(Future<http.Response> Function() request) async {
+    try {
+      return await request().timeout(timeout);
+    } on TimeoutException {
+      throw SyncException('Supabase request timed out.', isOffline: true);
+    } on http.ClientException catch (e) {
+      throw SyncException(
+        'Network error talking to Supabase: ${e.message}',
+        isOffline: true,
+      );
+    } catch (e) {
+      if (e is SyncException) rethrow;
+      throw SyncException('Unable to reach Supabase: $e', isOffline: true);
+    }
+  }
+
+  Map<String, dynamic> _decodeJsonMap(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return const {};
+  }
+
+  String _extractError(String body) {
+    final map = _decodeJsonMap(body);
+    final msg = map['message'] ?? map['error'] ?? map['hint'];
+    if (msg != null && msg.toString().isNotEmpty) return msg.toString();
+    return body.length > 180 ? '${body.substring(0, 180)}...' : body;
+  }
+
+  void dispose() {
+    _http.close();
+  }
+}

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models/models.dart';
+import '../sync/sync_config.dart';
 import 'app_database.dart';
 
 /// Offline cross-platform persistence adapter backed by SharedPreferences
@@ -23,6 +24,7 @@ class LocalDatabase implements AppDatabase {
   static const _kDailyCounters = 'kk_daily_counters';
   static const _kQueueCustomers = 'kk_queue_customers';
   static const _kAttendanceLogs = 'kk_attendance_logs';
+  static const _kSyncConfig = 'kk_sync_config';
 
   static Future<LocalDatabase> open() async {
     final prefs = await SharedPreferences.getInstance();
@@ -286,6 +288,24 @@ class LocalDatabase implements AppDatabase {
       rows.add(log.toJson());
     }
     await _writeList(_kAttendanceLogs, rows);
+  }
+
+  @override
+  Future<SyncConfig> getSyncConfig() async {
+    final raw = _prefs.getString(_kSyncConfig);
+    if (raw == null || raw.isEmpty) {
+      return const SyncConfig();
+    }
+    try {
+      return SyncConfig.fromEncodedJson(raw);
+    } catch (_) {
+      return const SyncConfig();
+    }
+  }
+
+  @override
+  Future<void> saveSyncConfig(SyncConfig config) async {
+    await _prefs.setString(_kSyncConfig, config.toEncodedJson());
   }
 
   @override

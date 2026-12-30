@@ -1,4 +1,5 @@
 import '../../domain/models/models.dart';
+import '../sync/sync_config.dart';
 
 /// Storage contract aligned 1:1 with canonical schema v1.0 tables.
 /// Allows swapping the underlying engine (e.g. SQLite/Drift) without touching
@@ -44,6 +45,9 @@ abstract class AppDatabase {
   });
   Future<void> saveAttendanceLog(AttendanceLog log);
 
+  Future<SyncConfig> getSyncConfig();
+  Future<void> saveSyncConfig(SyncConfig config);
+
   Future<void> clearAll();
 }
 
@@ -58,6 +62,7 @@ class InMemoryDatabase implements AppDatabase {
   final Map<String, DailyCounter> _dailyCounters = {};
   final Map<String, QueueCustomer> _queueCustomers = {};
   final List<AttendanceLog> _attendanceLogs = [];
+  SyncConfig _syncConfig = const SyncConfig();
 
   @override
   Future<Business?> getBusiness() async => _business;
@@ -220,6 +225,14 @@ class InMemoryDatabase implements AppDatabase {
   Future<void> saveAttendanceLog(AttendanceLog log) async {
     _attendanceLogs.removeWhere((l) => l.id == log.id);
     _attendanceLogs.add(log);
+  }
+
+  @override
+  Future<SyncConfig> getSyncConfig() async => _syncConfig;
+
+  @override
+  Future<void> saveSyncConfig(SyncConfig config) async {
+    _syncConfig = config;
   }
 
   @override

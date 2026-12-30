@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/security/pin_hasher.dart';
+import '../../core/sync/sync_config.dart';
+import '../../core/sync/sync_engine.dart';
 import '../models/models.dart';
 import 'auth_service.dart';
 import 'business_service.dart';
@@ -21,7 +23,13 @@ class AppController extends ChangeNotifier {
         treeService = ServiceTreeService(db),
         staffService = StaffService(db),
         imageCacheService = ImageCacheService(),
-        queueEngine = QueueEngine(db);
+        queueEngine = QueueEngine(db) {
+    syncEngine = SyncEngine(
+      db: db,
+      onStatusChanged: (_) => notifyListeners(),
+      onRemoteDataPulled: () => refresh(triggerSync: false),
+    );
+  }
 
   final AppDatabase db;
   final AuthService authService;
@@ -30,6 +38,7 @@ class AppController extends ChangeNotifier {
   final StaffService staffService;
   final ImageCacheService imageCacheService;
   final QueueEngine queueEngine;
+  late final SyncEngine syncEngine;
 
   String _pendingBusinessId = 'biz_default';
   Business? business;
@@ -40,7 +49,10 @@ class AppController extends ChangeNotifier {
   List<StaffServicePermission> permissions = [];
   List<QueueCustomer> queueCustomers = [];
   List<AttendanceLog> attendanceLogs = [];
+  SyncConfig syncConfig = const SyncConfig();
   String? currentOwnerId;
+
+  SyncStatusSnapshot get syncStatus => syncEngine.status;
 
   String get businessId => business?.id ?? _pendingBusinessId;
   bool get hasOwners => owners.isNotEmpty;
@@ -78,11 +90,27 @@ class AppController extends ChangeNotifier {
 
   static Future<AppController> initialize(AppDatabase db) async {
     final controller = AppController._(db);
-    await controller.refresh();
+    controller.syncConfig = await db.getSyncConfig();
+    await controller.refresh(triggerSync: false);
+    await controller.syncEngine.configure(controller.syncConfig);
     return controller;
   }
 
-  Future<void> refresh() async {
+  Future<void> saveSyncConfig(SyncConfig config) async {
+    syncConfig = config;
+    await db.saveSyncConfig(config);
+    await syncEngine.configure(config);
+    notifyListeners();
+  }
+
+  Future<SyncStatusSnapshot> syncNow() async {
+    final status = await syncEngine.syncNow();
+    syncConfig = syncEngine.config;
+    notifyListeners();
+    return status;
+  }
+
+  Future<void> refresh({bool triggerSync = true}) async {
     business = await db.getBusiness();
     if (business != null) {
       _pendingBusinessId = business!.id;
@@ -108,7 +136,11 @@ class AppController extends ChangeNotifier {
     permissions = await db.getPermissions();
     queueCustomers = await db.getQueueCustomers();
     attendanceLogs = await db.getAttendanceLogs();
+    syncConfig = await db.getSyncConfig();
     notifyListeners();
+    if (triggerSync) {
+      syncEngine.schedulePush();
+    }
   }
 
   Future<Owner> registerOwner({
