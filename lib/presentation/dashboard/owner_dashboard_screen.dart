@@ -954,60 +954,15 @@ class _QueueRowCard extends StatelessWidget {
       );
       return;
     }
-    var chosenStaffId = targets.first.id;
-    final pinCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<(String, String)>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Text('Hand off $serviceName'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: chosenStaffId,
-                decoration: const InputDecoration(
-                  labelText: 'New Staff Member',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final s in targets)
-                    DropdownMenuItem(value: s.id, child: Text(s.name)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setDlgState(() => chosenStaffId = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: pinCtrl,
-                obscureText: true,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Owner PIN (required)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Hand off'),
-            ),
-          ],
-        ),
+      builder: (_) => _HandoffDialog(
+        serviceName: serviceName,
+        targets: targets,
       ),
     );
-    final pin = pinCtrl.text;
-    pinCtrl.dispose();
-    if (confirmed == true && context.mounted) {
-      onHandoffService(serviceIndex, chosenStaffId, pin);
+    if (result != null && context.mounted) {
+      onHandoffService(serviceIndex, result.$1, result.$2);
     }
   }
 
@@ -1016,77 +971,11 @@ class _QueueRowCard extends StatelessWidget {
     required int serviceIndex,
     required String serviceName,
   }) async {
-    const presets = [
-      'Wrong service started',
-      'Wrong customer tapped',
-      'Customer not ready',
-    ];
-    final reasonCtrl = TextEditingController();
-    String? errText;
-    final confirmed = await showDialog<bool>(
+    final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Text('Undo start — $serviceName'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Select or enter a reason to revert this service back to waiting:',
-                style: TextStyle(fontSize: 13, color: Color(0xFF475550)),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final p in presets)
-                    ActionChip(
-                      label: Text(p, style: const TextStyle(fontSize: 12)),
-                      onPressed: () {
-                        reasonCtrl.text = p;
-                        setDlgState(() => errText = null);
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: reasonCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Reason (required)',
-                  errorText: errText,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (errText != null) setDlgState(() => errText = null);
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep Serving'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (reasonCtrl.text.trim().isEmpty) {
-                  setDlgState(() => errText = 'Reason is required.');
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Undo Start'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _UndoStartDialog(serviceName: serviceName),
     );
-    final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
-    if (confirmed == true && reason.isNotEmpty && context.mounted) {
+    if (reason != null && reason.isNotEmpty && context.mounted) {
       onUndoService(serviceIndex, reason);
     }
   }
@@ -1096,107 +985,12 @@ class _QueueRowCard extends StatelessWidget {
     required int serviceIndex,
     required String serviceName,
   }) async {
-    const presets = [
-      'Customer changed mind',
-      'Mistake / duplicate',
-      'Staff unavailable',
-    ];
-    final reasonCtrl = TextEditingController();
-    final pinCtrl = TextEditingController();
-    String? reasonErr;
-    String? pinErr;
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<(String, String)>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Text('Cancel $serviceName'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Both a reason and Owner PIN are required to cancel a service:',
-                style: TextStyle(fontSize: 13, color: Color(0xFF475550)),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final p in presets)
-                    ActionChip(
-                      label: Text(p, style: const TextStyle(fontSize: 12)),
-                      onPressed: () {
-                        reasonCtrl.text = p;
-                        setDlgState(() => reasonErr = null);
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: reasonCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Reason (required)',
-                  errorText: reasonErr,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (reasonErr != null) setDlgState(() => reasonErr = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: pinCtrl,
-                obscureText: true,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: 'Owner PIN (required)',
-                  errorText: pinErr,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (pinErr != null) setDlgState(() => pinErr = null);
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep Service'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF9A3412),
-              ),
-              onPressed: () {
-                final rEmpty = reasonCtrl.text.trim().isEmpty;
-                final pEmpty = pinCtrl.text.trim().isEmpty;
-                if (rEmpty || pEmpty) {
-                  setDlgState(() {
-                    reasonErr = rEmpty ? 'Reason is required.' : null;
-                    pinErr = pEmpty ? 'Owner PIN is required.' : null;
-                  });
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Cancel Service'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _CancelServiceDialog(serviceName: serviceName),
     );
-    final reason = reasonCtrl.text.trim();
-    final pin = pinCtrl.text.trim();
-    reasonCtrl.dispose();
-    pinCtrl.dispose();
-    if (confirmed == true &&
-        reason.isNotEmpty &&
-        pin.isNotEmpty &&
-        context.mounted) {
-      onCancelService(serviceIndex, reason, pin);
+    if (result != null && context.mounted) {
+      onCancelService(serviceIndex, result.$1, result.$2);
     }
   }
 
@@ -1212,6 +1006,7 @@ class _QueueRowCard extends StatelessWidget {
         builder: (ctx, setDlgState) => AlertDialog(
           title: Text('Add service to ${customer.tokenCode}'),
           content: DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: chosenNodeId,
             decoration: const InputDecoration(
               labelText: 'Service',
@@ -1226,6 +1021,7 @@ class _QueueRowCard extends StatelessWidget {
                       controller.serviceNodes,
                       n.id,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],
@@ -1905,84 +1701,392 @@ Future<void> _showOverrideReasonsDialog(
   BuildContext context,
   AppController controller,
 ) async {
-  final reasons = List<String>.from(
-    controller.business?.effectiveOverrideReasons ??
-        Business.defaultOverrideReasons,
-  );
-  final addCtrl = TextEditingController();
   await showDialog<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        title: const Text('Staff Override Reasons'),
-        content: SizedBox(
-          width: 380,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Shown when a different staff starts a service that had a preferred staff selected.',
-                  style: TextStyle(fontSize: 12.5, color: Color(0xFF475550)),
-                ),
-                const SizedBox(height: 12),
-                for (var i = 0; i < reasons.length; i++)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(reasons[i]),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      onPressed: reasons.length <= 1
-                          ? null
-                          : () => setDialogState(() => reasons.removeAt(i)),
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: addCtrl,
-                        decoration: const InputDecoration(
-                          hintText: 'Add reason…',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonal(
-                      onPressed: () {
-                        final text = addCtrl.text.trim();
-                        if (text.isEmpty || reasons.contains(text)) return;
-                        setDialogState(() {
-                          reasons.add(text);
-                          addCtrl.clear();
-                        });
-                      },
-                      child: const Text('Add'),
-                    ),
-                  ],
-                ),
-              ],
+    builder: (_) => _OverrideReasonsDialog(controller: controller),
+  );
+}
+
+class _HandoffDialog extends StatefulWidget {
+  const _HandoffDialog({
+    required this.serviceName,
+    required this.targets,
+  });
+
+  final String serviceName;
+  final List<Staff> targets;
+
+  @override
+  State<_HandoffDialog> createState() => _HandoffDialogState();
+}
+
+class _HandoffDialogState extends State<_HandoffDialog> {
+  final _pinCtrl = TextEditingController();
+  late String _chosenStaffId;
+
+  @override
+  void initState() {
+    super.initState();
+    _chosenStaffId = widget.targets.first.id;
+  }
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Hand off ${widget.serviceName}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _chosenStaffId,
+            decoration: const InputDecoration(
+              labelText: 'New Staff Member',
+              border: OutlineInputBorder(),
             ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await controller.updateOverrideReasons(reasons);
-              if (ctx.mounted) Navigator.pop(ctx);
+            items: [
+              for (final s in widget.targets)
+                DropdownMenuItem(
+                  value: s.id,
+                  child: Text(s.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _chosenStaffId = v);
             },
-            child: const Text('Save'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _pinCtrl,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Owner PIN (required)',
+              border: OutlineInputBorder(),
+            ),
           ),
         ],
       ),
-    ),
-  );
-  addCtrl.dispose();
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(
+            context,
+            (_chosenStaffId, _pinCtrl.text),
+          ),
+          child: const Text('Hand off'),
+        ),
+      ],
+    );
+  }
+}
+
+class _UndoStartDialog extends StatefulWidget {
+  const _UndoStartDialog({required this.serviceName});
+
+  final String serviceName;
+
+  @override
+  State<_UndoStartDialog> createState() => _UndoStartDialogState();
+}
+
+class _UndoStartDialogState extends State<_UndoStartDialog> {
+  static const _presets = [
+    'Wrong service started',
+    'Wrong customer tapped',
+    'Customer not ready',
+  ];
+
+  final _reasonCtrl = TextEditingController();
+  String? _errText;
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Undo start — ${widget.serviceName}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Select or enter a reason to revert this service back to waiting:',
+            style: TextStyle(fontSize: 13, color: Color(0xFF475550)),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final p in _presets)
+                ActionChip(
+                  label: Text(p, style: const TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    _reasonCtrl.text = p;
+                    setState(() => _errText = null);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _reasonCtrl,
+            decoration: InputDecoration(
+              labelText: 'Reason (required)',
+              errorText: _errText,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_errText != null) setState(() => _errText = null);
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Keep Serving'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final reason = _reasonCtrl.text.trim();
+            if (reason.isEmpty) {
+              setState(() => _errText = 'Reason is required.');
+              return;
+            }
+            Navigator.pop(context, reason);
+          },
+          child: const Text('Undo Start'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CancelServiceDialog extends StatefulWidget {
+  const _CancelServiceDialog({required this.serviceName});
+
+  final String serviceName;
+
+  @override
+  State<_CancelServiceDialog> createState() => _CancelServiceDialogState();
+}
+
+class _CancelServiceDialogState extends State<_CancelServiceDialog> {
+  static const _presets = [
+    'Customer changed mind',
+    'Mistake / duplicate',
+    'Staff unavailable',
+  ];
+
+  final _reasonCtrl = TextEditingController();
+  final _pinCtrl = TextEditingController();
+  String? _reasonErr;
+  String? _pinErr;
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Cancel ${widget.serviceName}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Both a reason and Owner PIN are required to cancel a service:',
+            style: TextStyle(fontSize: 13, color: Color(0xFF475550)),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final p in _presets)
+                ActionChip(
+                  label: Text(p, style: const TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    _reasonCtrl.text = p;
+                    setState(() => _reasonErr = null);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _reasonCtrl,
+            decoration: InputDecoration(
+              labelText: 'Reason (required)',
+              errorText: _reasonErr,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_reasonErr != null) setState(() => _reasonErr = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _pinCtrl,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Owner PIN (required)',
+              errorText: _pinErr,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_pinErr != null) setState(() => _pinErr = null);
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Keep Service'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF9A3412),
+          ),
+          onPressed: () {
+            final reason = _reasonCtrl.text.trim();
+            final pin = _pinCtrl.text.trim();
+            if (reason.isEmpty || pin.isEmpty) {
+              setState(() {
+                _reasonErr = reason.isEmpty ? 'Reason is required.' : null;
+                _pinErr = pin.isEmpty ? 'Owner PIN is required.' : null;
+              });
+              return;
+            }
+            Navigator.pop(context, (reason, pin));
+          },
+          child: const Text('Cancel Service'),
+        ),
+      ],
+    );
+  }
+}
+
+class _OverrideReasonsDialog extends StatefulWidget {
+  const _OverrideReasonsDialog({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_OverrideReasonsDialog> createState() => _OverrideReasonsDialogState();
+}
+
+class _OverrideReasonsDialogState extends State<_OverrideReasonsDialog> {
+  final _addCtrl = TextEditingController();
+  late List<String> _reasons;
+
+  @override
+  void initState() {
+    super.initState();
+    _reasons = List<String>.from(
+      widget.controller.business?.effectiveOverrideReasons ??
+          Business.defaultOverrideReasons,
+    );
+  }
+
+  @override
+  void dispose() {
+    _addCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Staff Override Reasons'),
+      content: SizedBox(
+        width: 380,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Shown when a different staff starts a service that had a preferred staff selected.',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF475550)),
+              ),
+              const SizedBox(height: 12),
+              for (var i = 0; i < _reasons.length; i++)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_reasons[i]),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    onPressed: _reasons.length <= 1
+                        ? null
+                        : () => setState(() => _reasons.removeAt(i)),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _addCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Add reason…',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    onPressed: () {
+                      final text = _addCtrl.text.trim();
+                      if (text.isEmpty || _reasons.contains(text)) return;
+                      setState(() {
+                        _reasons.add(text);
+                        _addCtrl.clear();
+                      });
+                    },
+                    child: const Text('Add'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () async {
+            await widget.controller.updateOverrideReasons(_reasons);
+            if (context.mounted) Navigator.pop(context);
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
 }

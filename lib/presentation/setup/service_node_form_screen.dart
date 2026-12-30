@@ -169,34 +169,10 @@ class _ServiceNodeFormScreenState extends State<ServiceNodeFormScreen> {
   }
 
   Future<void> _addImageFromUrl() async {
-    final urlCtrl = TextEditingController();
     final url = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Image Link'),
-        content: TextField(
-          controller: urlCtrl,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            labelText: 'Image URL (https://...)',
-            hintText: 'https://example.com/service.jpg',
-            helperText: 'Downloaded and saved locally for offline use.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, urlCtrl.text.trim()),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
+      builder: (_) => const _AddImageUrlDialog(),
     );
-    urlCtrl.dispose();
     if (url == null || url.isEmpty || !mounted) return;
 
     setState(() {
@@ -724,6 +700,50 @@ class _ServiceNodeFormScreenState extends State<ServiceNodeFormScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _AddImageUrlDialog extends StatefulWidget {
+  const _AddImageUrlDialog();
+
+  @override
+  State<_AddImageUrlDialog> createState() => _AddImageUrlDialogState();
+}
+
+class _AddImageUrlDialogState extends State<_AddImageUrlDialog> {
+  final _urlCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _urlCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Image Link'),
+      content: TextField(
+        controller: _urlCtrl,
+        autofocus: true,
+        keyboardType: TextInputType.url,
+        decoration: const InputDecoration(
+          labelText: 'Image URL (https://...)',
+          hintText: 'https://example.com/service.jpg',
+          helperText: 'Downloaded and saved locally for offline use.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _urlCtrl.text.trim()),
+          child: const Text('Add'),
+        ),
+      ],
     );
   }
 }

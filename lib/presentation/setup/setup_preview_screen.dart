@@ -22,108 +22,12 @@ class _SetupPreviewScreenState extends State<SetupPreviewScreen> {
     final owners = controller.owners;
     if (owners.isEmpty) return;
 
-    var selectedOwnerId = controller.currentOwnerId ?? owners.first.id;
-    final pinController = TextEditingController();
-    String? errorText;
-    var submitting = false;
-
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierDismissible: !submitting,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Confirm PIN to Go Live'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Enter an owner PIN to activate the live queue dashboard and customer kiosk.',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF52605A)),
-                  ),
-                  const SizedBox(height: 14),
-                  if (owners.length > 1) ...[
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedOwnerId,
-                      decoration: const InputDecoration(labelText: 'Admin Account'),
-                      items: owners
-                          .map(
-                            (o) => DropdownMenuItem<String>(
-                              value: o.id,
-                              child: Text(o.name),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: submitting
-                          ? null
-                          : (val) {
-                              if (val != null) {
-                                setDialogState(() => selectedOwnerId = val);
-                              }
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextField(
-                    controller: pinController,
-                    keyboardType: TextInputType.number,
-                    obscureText: true,
-                    maxLength: 6,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: 'Owner PIN (4–6 digits)',
-                      errorText: errorText,
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: submitting
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          setDialogState(() {
-                            submitting = true;
-                            errorText = null;
-                          });
-                          try {
-                            await controller.goLive(
-                              ownerId: selectedOwnerId,
-                              pin: pinController.text,
-                            );
-                            if (dialogContext.mounted) {
-                              Navigator.of(dialogContext).pop(true);
-                            }
-                          } on AuthException catch (e) {
-                            setDialogState(() {
-                              errorText = e.message;
-                              submitting = false;
-                            });
-                          } on QueueException catch (e) {
-                            setDialogState(() {
-                              errorText = e.message;
-                              submitting = false;
-                            });
-                          }
-                        },
-                  child: const Text('Go Live'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      barrierDismissible: false,
+      builder: (_) => _GoLivePinDialog(controller: controller),
     );
 
-    pinController.dispose();
     if (confirmed == true && context.mounted) {
       Navigator.pushNamedAndRemoveUntil(
         context,
@@ -391,6 +295,130 @@ class _SetupPreviewScreenState extends State<SetupPreviewScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _GoLivePinDialog extends StatefulWidget {
+  const _GoLivePinDialog({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_GoLivePinDialog> createState() => _GoLivePinDialogState();
+}
+
+class _GoLivePinDialogState extends State<_GoLivePinDialog> {
+  final _pinController = TextEditingController();
+  late String _selectedOwnerId;
+  String? _errorText;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedOwnerId =
+        widget.controller.currentOwnerId ?? widget.controller.owners.first.id;
+  }
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+    try {
+      await widget.controller.goLive(
+        ownerId: _selectedOwnerId,
+        pin: _pinController.text,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on AuthException catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e.message;
+          _submitting = false;
+        });
+      }
+    } on QueueException catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e.message;
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final owners = widget.controller.owners;
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
+        title: const Text('Confirm PIN to Go Live'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Enter an owner PIN to activate the live queue dashboard and customer kiosk.',
+              style: TextStyle(fontSize: 13, color: Color(0xFF52605A)),
+            ),
+            const SizedBox(height: 14),
+            if (owners.length > 1) ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _selectedOwnerId,
+                decoration: const InputDecoration(labelText: 'Admin Account'),
+                items: owners
+                    .map(
+                      (o) => DropdownMenuItem<String>(
+                        value: o.id,
+                        child: Text(o.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _submitting
+                    ? null
+                    : (val) {
+                        if (val != null) {
+                          setState(() => _selectedOwnerId = val);
+                        }
+                      },
+              ),
+              const SizedBox(height: 12),
+            ],
+            TextField(
+              controller: _pinController,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 6,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'Owner PIN (4–6 digits)',
+                errorText: _errorText,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed:
+                _submitting ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: const Text('Go Live'),
+          ),
+        ],
       ),
     );
   }

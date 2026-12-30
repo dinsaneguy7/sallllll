@@ -331,6 +331,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                     )
                   else
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue:
                           waiting.any((c) => c.id == _editCustomerId)
                               ? _editCustomerId

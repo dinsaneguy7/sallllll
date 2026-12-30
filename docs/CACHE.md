@@ -4,7 +4,7 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 3 `SC-017` (`v1.7` / `3701e46`, CI `50956879691`, `releasev0.001.20`) verified green in CI & Netlify.** Builds on `SC-016` (`ae2399b`): relaxes `Rule C` so the serving staff can start multiple services on the **same** customer instantly (with override reason for another staff's preferred services if eligible). **0 open bugs.**
+- **Phase:** **Phase 3 web dialog crash fix committed — awaiting CI verification.** Fixed 6 premature dialog `TextEditingController.dispose()` calls (into `StatefulWidget` dialogs) + 4 `DropdownButtonFormField` `isExpanded: true` guards. Built on green `1eaf1fe` (`releasev0.001.21`, `No issues found!`). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.7` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds `queue_customers.action_logs_json` on top of `v1.6` `QueueStatus.onHold`, `override_reasons_json`, `buffer_started_at`, `override_reason`, `override_original_staff_id`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
