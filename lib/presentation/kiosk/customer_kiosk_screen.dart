@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app.dart';
+import '../../app/routes.dart';
 import '../../domain/models/models.dart';
 import '../../domain/services/app_controller.dart';
 import '../../domain/services/queue_engine.dart';
@@ -82,17 +83,12 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
     _errorText = null;
   }
 
-  void _resetToNewWalkIn() {
-    setState(() {
-      _mode = 0;
-      _editCustomerId = null;
-      _loadedEditCustomer = false;
-      _nameController.clear();
-      _photoBase64 = null;
-      _selections.clear();
-      _lastTicket = null;
-      _errorText = null;
-    });
+  void _goToDashboard() {
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.dashboard,
+      (_) => false,
+    );
   }
 
   void _switchMode(int mode, AppController controller) {
@@ -488,7 +484,7 @@ class _CustomerKioskScreenState extends State<CustomerKioskScreen> {
                         _hydrateFromCustomer(cust);
                       });
                     },
-                    onDone: _resetToNewWalkIn,
+                    onDone: _goToDashboard,
                   )
                 else
                   _buildBookingForm(
@@ -1342,12 +1338,17 @@ class _TokenTicketCard extends StatelessWidget {
         ? 'Waiting for eligible staff'
         : '${QueueEngine.formatHHMM(est.bestAt!)} – ${QueueEngine.formatHHMM(est.worstAt!)}';
     final selections = customer.effectiveServiceSelections;
+    final totalPrice = QueueEngine.computeCustomerSubtotal(
+      customer: customer,
+      allNodes: controller.serviceNodes,
+    );
 
     return Card(
       color: const Color(0xFFEAF5F3),
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Icon(
               Icons.check_circle_rounded,
@@ -1357,6 +1358,7 @@ class _TokenTicketCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               customer.tokenCode,
+              textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 36,
                 fontWeight: FontWeight.w800,
@@ -1365,47 +1367,132 @@ class _TokenTicketCard extends StatelessWidget {
             ),
             if (customer.hasPhoto) ...[
               const SizedBox(height: 8),
-              CustomerAvatar(
-                photoBase64: customer.photoBase64,
-                size: 72,
-                borderRadius: 16,
-                label: '${customer.tokenCode} • ${customer.name}',
+              Center(
+                child: CustomerAvatar(
+                  photoBase64: customer.photoBase64,
+                  size: 72,
+                  borderRadius: 16,
+                  label: '${customer.tokenCode} • ${customer.name}',
+                ),
               ),
             ],
             const SizedBox(height: 4),
             Text(
               customer.name,
+              textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 12),
-            for (var i = 0; i < selections.length; i++) ...[
-              Builder(builder: (_) {
-                final sel = selections[i];
-                final path = ServiceTreeService.fullPath(
-                  controller.serviceNodes,
-                  sel.serviceNodeId,
-                );
-                final selEst = (est != null && i < est.selectionEstimates.length)
-                    ? est.selectionEstimates[i]
-                    : null;
-                final staffLabel = sel.preferredStaffId != null
-                    ? (staffById[sel.preferredStaffId]?.name ?? 'Preferred')
-                    : (selEst?.staffId != null
-                        ? '${staffById[selEst!.staffId]?.name ?? 'Staff'} (Auto)'
-                        : 'Anyone');
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    '$path  •  $staffLabel',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFCCE0DA)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Services Summary',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF52605A),
                     ),
                   ),
-                );
-              }),
-            ],
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < selections.length; i++) ...[
+                    if (i > 0)
+                      const Divider(height: 12, color: Color(0xFFE6EEEB)),
+                    Builder(builder: (_) {
+                      final sel = selections[i];
+                      final node = controller.serviceNodes
+                          .where((n) => n.id == sel.serviceNodeId)
+                          .firstOrNull;
+                      final path = ServiceTreeService.fullPath(
+                        controller.serviceNodes,
+                        sel.serviceNodeId,
+                      );
+                      final price = node == null
+                          ? null
+                          : ServiceTreeService.effectivePrice(
+                              controller.serviceNodes,
+                              node,
+                            );
+                      final selEst =
+                          (est != null && i < est.selectionEstimates.length)
+                              ? est.selectionEstimates[i]
+                              : null;
+                      final staffLabel = sel.preferredStaffId != null
+                          ? (staffById[sel.preferredStaffId]?.name ??
+                              'Preferred')
+                          : (selEst?.staffId != null
+                              ? '${staffById[selEst!.staffId]?.name ?? 'Staff'} (Auto)'
+                              : 'Anyone');
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  path,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Staff: $staffLabel',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF52605A),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            price != null ? '$price' : '-',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0F514B),
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ],
+                  const Divider(height: 18, color: Color(0xFFCCE0DA)),
+                  Row(
+                    children: [
+                      const Text(
+                        'Total Price',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1F2937),
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '$totalPrice',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F514B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 12),
             if (est != null)
               Wrap(
@@ -1419,21 +1506,33 @@ class _TokenTicketCard extends StatelessWidget {
                 ],
               ),
             const SizedBox(height: 20),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
+            Row(
               children: [
-                OutlinedButton.icon(
-                  onPressed: onEditAgain,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit Services / Staff'),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onEditAgain,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit Services'),
+                  ),
                 ),
-                FilledButton(
-                  onPressed: onDone,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Text('Register Another Customer'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onDone,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Done'),
                   ),
                 ),
               ],

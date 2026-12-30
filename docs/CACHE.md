@@ -4,7 +4,7 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 4 UX polish (`SC-022b` live in-app camera)** on top of `SC-022` (`v1.9` / `1811d8c`, CI `52669375127` green). **0 open bugs.**
+- **Phase:** **Phase 4 UX polish (`SC-023` ticket price preview → Dashboard)** on top of `SC-022b` (`7a0dc6a`, CI `52670736197` green). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.9` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds optional `queue_customers.photo_base64` for tap-to-capture guest photos on top of `v1.8` payment snapshot fields).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
@@ -48,7 +48,7 @@
 - `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
 - `2026-12-30`: Implemented & verified **`SC-018` (`v1.8` / `3585cba`, CI `52657701906`, `releasev0.001.23`, 5m23s)** green (`No issues found!`, Web + APK + Netlify live) + created `features.md`.
 - `2026-12-30`: Verified **`SC-019`–`SC-021` (`8fc05ff`, CI `52665789036`)** green on Netlify.
-- `2026-12-30`: Implemented **`SC-022` (`v1.9` / `1811d8c`, CI `52669375127` green)** + **`SC-022b` (live camera)**: replaced `image_picker` with `CustomerCameraCaptureScreen` (`camera: ^0.12.1`, `enableAudio: false`) for direct live camera preview on Web & mobile.
+- `2026-12-30`: Implemented **`SC-023`**: Kiosk ticket card shows itemized service prices + **Total Price** with **Edit Services** & **Done** (goes directly to Dashboard).
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
