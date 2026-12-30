@@ -4,14 +4,14 @@
 > **Token ROI:** ~500 tokens to read vs ~8,000+ tokens for `KioskKhata.html` (>15× saved).
 
 ## Active State
-- **Phase:** **Phase 3 web dialog crash fix committed — awaiting CI verification.** Fixed 6 premature dialog `TextEditingController.dispose()` calls (into `StatefulWidget` dialogs) + 4 `DropdownButtonFormField` `isExpanded: true` guards. Built on green `1eaf1fe` (`releasev0.001.21`, `No issues found!`). **0 open bugs.**
+- **Phase:** **Phase 3 web dialog crash fix verified green (`39dd4cf`, CI `52652198359`, `releasev0.001.22`)** — fixed 6 premature dialog `TextEditingController.dispose()` calls (into `StatefulWidget` dialogs) + 4 `DropdownButtonFormField` `isExpanded: true` guards. **`flutter analyze`: No issues found!** Built on `1eaf1fe` (`material_ui`) & `SC-017` (`v1.7`). **0 open bugs.**
 - **Target Stack & CI:** **Flutter (mobile app + Flutter Web)** — ALL installs, builds, analysis & tests run in **GitHub Actions only** (`.github/workflows/flutter_ci.yml`), auto-deploying free preview to `https://latest--merry-monstera-aee433.netlify.app` (`--alias=latest`).
 - **Schema Version:** `v1.7` (`AppDatabase` contract via `LocalDatabase` `shared_preferences` JSON tables; adds `queue_customers.action_logs_json` on top of `v1.6` `QueueStatus.onHold`, `override_reasons_json`, `buffer_started_at`, `override_reason`, `override_original_staff_id`).
 - **Prototype:** [KioskKhata.html](../KioskKhata.html) (207 lines, legacy single-file reference).
 - **Codebase Reference:** [structure.md](../structure.md) | [dbschema.md](../dbschema.md).
 - **Deferred Scope:** Payments/payroll, billing, receipts, revenue reports, charts, cloud sync, face scan/camera.
-- **Errors Status:** **0 open bugs.** `E-016` (`FIX-004` + `FIX-005` / `SC-014`) verified & closed in [ERRORS_FIXED.md](ERRORS_FIXED.md).
-- **Next Step:** Test the 5-service same-staff scenario (`SC-017`) on Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then start Phase 3 widget tests / polish.
+- **Errors Status:** **0 open bugs.** `E-016`, `E-017` (`FIX-006` / `1eaf1fe`), and `E-018` (`FIX-007` / `39dd4cf`, pending live user re-test on Netlify) recorded in [ERRORS_FIXED.md](ERRORS_FIXED.md).
+- **Next Step:** Re-test `releasev0.001.22` (`E-018`) and the 5-service same-staff scenario (`SC-017`) on Netlify preview (`https://latest--merry-monstera-aee433.netlify.app`), then start Phase 3 widget tests / polish.
 
 ## Key Invariants (Quick Ref)
 - **Service Tree:** Unlimited depth. Leaf (`has_children = 0`) = bookable + priced + time rule. Branch (`has_children = 1`) = display only; `same_price = 1` sets `common_price`, `same_visuals = 1` shares images with descendants.
@@ -42,11 +42,11 @@
 | `test/*_test.dart` (8 files) | `pin_hasher`, `auth_service`, `service_tree_service`, `staff_permissions`, `staff_auth`, `readiness_service`, `image_cache_service`, `queue_engine` |
 
 ## Session Memory (Rolling, max 5 bullets)
-- `2026-12-20`: Closed `E-002`, `E-004`, `E-005`, `E-007b`, `E-009`–`E-012` in `ERRORS_FIXED.md`.
-- `2026-12-21`: Wired & pushed Owner Dashboard `New Customer` shortcut (`SC-010`, `58e14e1`).
-- `2026-12-22`: Implemented **`SC-013` (`v1.4`)** & **`SC-014` (`v1.5`)** — expanded kiosk tree, blocked `Left` after start, per-service `Start`/`Buffer`/`Resume`/`Done`, hands-on concurrency locks, editable override reasons, `bufferMin` on fixed services.
-- `2026-12-22`: Verified **`SC-014` (`f695f73`)** green in CI `50941798372` (30 tests passed, 21 analyze infos) + Netlify preview; closed **`E-016`** to `ERRORS_FIXED.md` (**0 open bugs**).
-- `2026-12-22`: Verified **`SC-017` (`v1.7` / `3701e46`, CI `50956879691`, `releasev0.001.20`)** green in 4m47s (0 errors, 20 infos, **32 tests passed**, Netlify live): same hands-on staff can start multiple services on the same customer (with `Rule D` override reason for others' preferred services).
+- `2026-12-22`: Verified **`SC-014` (`f695f73`)** green in CI `50941798372` (30 tests passed, 21 analyze infos) + Netlify preview; closed **`E-016`** to `ERRORS_FIXED.md`.
+- `2026-12-22`: Verified **`SC-017` (`v1.7` / `3701e46`, CI `50956879691`, `releasev0.001.20`)** green (32 tests passed, Netlify live): same hands-on staff can start multiple services on the same customer.
+- `2026-12-22`: Migrated 20 files to `material_ui: ^1.14.0` (`1eaf1fe`, CI `50963038001`, `releasev0.001.21`, `E-017` / `FIX-006`) — **`No issues found!`** in `flutter analyze`.
+- `2026-12-30`: Fixed 6 premature dialog `TextEditingController.dispose()` calls + 4 `DropdownButtonFormField` `isExpanded: true` guards (`39dd4cf`, CI `52652198359`, `releasev0.001.22`, `E-018` / `FIX-007`) — pending user re-test on Netlify.
+- `2026-12-30`: Updated `ERRORS_FIXED.md`, `FIXES_APPLIED.md`, `ERRORS_REMAINING.md`, and `CACHE.md` with `E-017` & `E-018` (**0 open bugs**).
 
 ## New-Chat Handoff Prompt (Copy-Paste Into Fresh Chat)
 ```text
