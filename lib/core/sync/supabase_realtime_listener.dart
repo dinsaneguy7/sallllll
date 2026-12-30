@@ -76,8 +76,10 @@ class SupabaseRealtimeListener {
     final trimmed = supabaseUrl.trim();
     final httpUri = Uri.parse(trimmed);
     final scheme = httpUri.scheme == 'http' ? 'ws' : 'wss';
-    return httpUri.replace(
+    return Uri(
       scheme: scheme,
+      host: httpUri.host,
+      port: httpUri.hasPort ? httpUri.port : null,
       path: '/realtime/v1/websocket',
       queryParameters: {
         'apikey': anonKey.trim(),
@@ -95,6 +97,14 @@ class SupabaseRealtimeListener {
     try {
       final channel = _channelFactory(buildWebSocketUri());
       _channel = channel;
+
+      // Guard async handshake failures (e.g. offline, bad key, or test env)
+      // so WebSocketChannel.ready never surfaces as an unhandled error.
+      unawaited(
+        channel.ready.catchError((_) {
+          _handleDisconnect();
+        }),
+      );
 
       _subscription = channel.stream.listen(
         _handleMessage,

@@ -143,6 +143,7 @@ void main() {
       var calls = 0;
       final engine = SyncEngine(
         db: db,
+        enableRealtime: false,
         restClientBuilder: (cfg, token) => SupabaseRestClient(
           supabaseUrl: cfg.supabaseUrl!,
           anonKey: cfg.supabaseAnonKey!,
@@ -178,6 +179,7 @@ void main() {
       final pushedTables = <String>[];
       final engine = SyncEngine(
         db: db,
+        enableRealtime: false,
         restClientBuilder: (cfg, token) => SupabaseRestClient(
           supabaseUrl: cfg.supabaseUrl!,
           anonKey: cfg.supabaseAnonKey!,
@@ -227,6 +229,7 @@ void main() {
       final db = InMemoryDatabase();
       final engine = SyncEngine(
         db: db,
+        enableRealtime: false,
         restClientBuilder: (cfg, token) => SupabaseRestClient(
           supabaseUrl: cfg.supabaseUrl!,
           anonKey: cfg.supabaseAnonKey!,

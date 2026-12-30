@@ -83,6 +83,7 @@ class SyncEngine {
     this.onRemoteDataPulled,
     RestClientBuilder? restClientBuilder,
     this.debounceDuration = const Duration(milliseconds: 900),
+    this.enableRealtime = true,
   }) : _restClientBuilder = restClientBuilder ?? _defaultRestBuilder;
 
   final AppDatabase db;
@@ -90,6 +91,7 @@ class SyncEngine {
   final Future<void> Function()? onRemoteDataPulled;
   final RestClientBuilder _restClientBuilder;
   final Duration debounceDuration;
+  final bool enableRealtime;
 
   SyncConfig _config = const SyncConfig();
   String? _accessToken;
@@ -597,7 +599,7 @@ class SyncEngine {
   }
 
   Future<void> startRealtime() async {
-    if (!_config.isCloudReady) return;
+    if (!enableRealtime || !_config.isCloudReady) return;
     await stopRealtime();
     final listener = SupabaseRealtimeListener(
       supabaseUrl: _config.supabaseUrl!,
