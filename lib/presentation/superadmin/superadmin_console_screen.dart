@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app.dart';
@@ -189,29 +190,31 @@ class _SuperadminConsoleScreenState extends State<SuperadminConsoleScreen>
 
   Future<void> _createTenantDialog() async {
     final nameCtrl = TextEditingController();
-    final slugCtrl = TextEditingController();
     String plan = 'free';
+    String syncMode = 'hybrid';
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Create Tenant'),
+          title: const Text('New Tenant (Auto ID & Password)'),
           content: SizedBox(
             width: 380,
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text(
+                  'Enter the shop name. Login ID, password, and default branch are created automatically.',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF4D5B55)),
+                ),
+                const SizedBox(height: 14),
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Shop / Brand Name'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: slugCtrl,
+                  autofocus: true,
                   decoration: const InputDecoration(
-                    labelText: 'Slug (unique, lowercase)',
-                    hintText: 'e.g. demo-salon',
+                    labelText: 'Shop / Tenant Name',
+                    hintText: 'e.g. Everest Salon',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -231,6 +234,30 @@ class _SuperadminConsoleScreenState extends State<SuperadminConsoleScreen>
                     if (v != null) setLocal(() => plan = v);
                   },
                 ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: syncMode,
+                  decoration: const InputDecoration(
+                    labelText: 'Sync Mode Policy',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'hybrid',
+                      child: Text('Hybrid (Recommended)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'offline_only',
+                      child: Text('Offline Only'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'cloud_only',
+                      child: Text('Cloud Only'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => syncMode = v);
+                  },
+                ),
               ],
             ),
           ),
@@ -239,9 +266,10 @@ class _SuperadminConsoleScreenState extends State<SuperadminConsoleScreen>
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel'),
             ),
-            FilledButton(
+            FilledButton.icon(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Create'),
+              icon: const Icon(Icons.bolt_rounded),
+              label: const Text('Create Tenant'),
             ),
           ],
         ),
@@ -250,29 +278,104 @@ class _SuperadminConsoleScreenState extends State<SuperadminConsoleScreen>
 
     if (confirmed != true) return;
     final name = nameCtrl.text.trim();
-    final slug = slugCtrl.text.trim().toLowerCase();
-    if (name.isEmpty || slug.isEmpty) {
-      _setFeedback('Name and slug are required.', error: true);
+    if (name.isEmpty) {
+      _setFeedback('Shop / Tenant name is required.', error: true);
       return;
     }
 
     setState(() => _busy = true);
     final client = _makeClient();
     try {
-      await client.insertRow('tenants', {
-        'name': name,
-        'slug': slug,
-        'plan': plan,
-        'is_active': true,
-      });
+      final result = await client.invokeFunction(
+        'provision-tenant',
+        body: {
+          'name': name,
+          'plan': plan,
+          'sync_mode_default': syncMode,
+        },
+      );
       await _loadPlatformData(client);
-      _setFeedback('Created tenant "$name".');
+      final loginEmail = result['login_email']?.toString() ?? '';
+      final password = result['password']?.toString() ?? '';
+      _setFeedback('Created "$name" with auto-generated login credentials.');
+      if (mounted) {
+        await _showProvisionedCredentialsDialog(
+          shopName: name,
+          loginEmail: loginEmail,
+          password: password,
+        );
+      }
     } catch (e) {
       _setFeedback(e.toString(), error: true);
     } finally {
       client.dispose();
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _showProvisionedCredentialsDialog({
+    required String shopName,
+    required String loginEmail,
+    required String password,
+  }) async {
+    final shareText =
+        'KioskKhata Login for $shopName\nID: $loginEmail\nPassword: $password';
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tenant Ready'),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Save or share these credentials for "$shopName" now — the password is shown only once.',
+                style: const TextStyle(fontSize: 13, color: Color(0xFF4D5B55)),
+              ),
+              const SizedBox(height: 14),
+              SelectableText(
+                'Login ID: $loginEmail',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(
+                'Password: $password',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  color: Color(0xFF0F766E),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: shareText));
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Copied login ID & password.')),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy_rounded),
+            label: const Text('Copy All'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _toggleTenantActive(Map<String, dynamic> tenant) async {

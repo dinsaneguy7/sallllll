@@ -150,6 +150,15 @@ void main() {
       final calls = <String>[];
       final mock = MockClient((req) async {
         calls.add('${req.method} ${req.url.path}${req.url.hasQuery ? '?${req.url.query}' : ''}');
+        if (req.url.path.endsWith('/functions/v1/provision-tenant')) {
+          return http.Response(
+            jsonEncode({
+              'login_email': 'everest-salon@kioskkhata.local',
+              'password': 'KK-AB12-CD34',
+            }),
+            201,
+          );
+        }
         if (req.url.path.endsWith('/rpc/is_superadmin')) {
           return http.Response('true', 200);
         }
@@ -203,10 +212,18 @@ void main() {
         values: {'sync_mode_default': 'offline_only'},
       );
 
+      final provisioned = await client.invokeFunction(
+        'provision-tenant',
+        body: {'name': 'Everest Salon'},
+      );
+      expect(provisioned['login_email'], 'everest-salon@kioskkhata.local');
+      expect(provisioned['password'], 'KK-AB12-CD34');
+
       expect(calls[0], 'POST /rest/v1/rpc/is_superadmin');
       expect(calls[1], 'GET /rest/v1/tenants?select=%2A&order=created_at.desc');
       expect(calls[2], 'POST /rest/v1/tenants');
       expect(calls[3], 'PATCH /rest/v1/branches?id=eq.br_1');
+      expect(calls[4], 'POST /functions/v1/provision-tenant');
       client.dispose();
     });
   });

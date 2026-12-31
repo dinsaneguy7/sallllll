@@ -104,6 +104,31 @@ class SupabaseRestClient {
     }
   }
 
+  /// Invokes a Supabase Edge Function (e.g. `provision-tenant`) using the
+  /// current bearer token.
+  Future<Map<String, dynamic>> invokeFunction(
+    String functionName, {
+    Map<String, dynamic>? body,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/functions/v1/$functionName');
+    final response = await _send(() => _http.post(
+          uri,
+          headers: _headers(),
+          body: jsonEncode(body ?? const {}),
+        ));
+    final map = _decodeJsonMap(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        (map['error'] ??
+                map['message'] ??
+                'Function $functionName failed (${response.statusCode})')
+            .toString(),
+        statusCode: response.statusCode,
+      );
+    }
+    return map;
+  }
+
   /// Calls a PostgreSQL RPC function (e.g. `is_superadmin`).
   Future<dynamic> callRpc(
     String functionName, {
