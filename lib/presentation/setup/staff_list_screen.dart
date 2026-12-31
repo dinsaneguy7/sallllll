@@ -14,6 +14,7 @@ class StaffListScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
     final staffList = controller.staffList;
+    final duplicates = controller.duplicateStaffCodes;
 
     return Scaffold(
       appBar: AppBar(
@@ -52,7 +53,31 @@ class StaffListScreen extends StatelessWidget {
                       ),
                     ),
                   )
-                : ListView.separated(
+                : Column(
+                    children: [
+                      if (duplicates.isNotEmpty)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFAEB),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFFFEDF89),
+                            ),
+                          ),
+                          child: Text(
+                            'Duplicate Staff ID found: ${duplicates.entries.map((e) => '${e.key} (${e.value.map((s) => s.name).join(', ')})').join('; ')}. Please edit one staff member to fix it.',
+                            style: const TextStyle(
+                              color: Color(0xFFB54708),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
                     itemCount: staffList.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -164,6 +189,9 @@ class StaffListScreen extends StatelessWidget {
                         ),
                       );
                     },
+                  ),
+                      ),
+                    ],
                   ),
           ),
         ),

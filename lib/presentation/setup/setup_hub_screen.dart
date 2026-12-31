@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/app.dart';
 import '../../app/routes.dart';
-import '../../core/sync/sync_config.dart';
 import '../../domain/services/staff_service.dart';
 
 class SetupHubScreen extends StatelessWidget {
@@ -113,21 +112,6 @@ class SetupHubScreen extends StatelessWidget {
                   badgeText: '$ownersCount admin',
                   badgeColor: const Color(0xFF0F766E),
                   onTap: () => Navigator.pushNamed(context, AppRoutes.coOwners),
-                ),
-                const SizedBox(height: 12),
-                _HubTile(
-                  icon: Icons.cloud_sync_rounded,
-                  title: 'Cloud Sync & Mode',
-                  subtitle:
-                      '${controller.syncConfig.mode.label} • ${controller.syncStatus.label}',
-                  badgeText: switch (controller.syncConfig.mode) {
-                    SyncMode.offlineOnly => 'Offline',
-                    SyncMode.hybrid => 'Hybrid',
-                    SyncMode.cloudOnly => 'Cloud',
-                  },
-                  badgeColor: const Color(0xFF0F766E),
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.syncSettings),
                 ),
                 const SizedBox(height: 12),
                 _HubTile(

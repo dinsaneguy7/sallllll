@@ -52,20 +52,46 @@ class StaffService {
         .toSet();
   }
 
+  /// Finds active staff members sharing the same normalized `staffCode`.
+  /// Protects against offline multi-device sync collisions where two devices
+  /// independently generated e.g. `S-03`.
+  static Map<String, List<Staff>> findDuplicateStaffCodes(
+    List<Staff> staffList, {
+    bool activeOnly = true,
+  }) {
+    final grouped = <String, List<Staff>>{};
+    for (final s in staffList) {
+      if (activeOnly && !s.isActive) continue;
+      final code = (s.staffCode ?? '').trim().toUpperCase();
+      if (code.isEmpty) continue;
+      grouped.putIfAbsent(code, () => []).add(s);
+    }
+    return {
+      for (final entry in grouped.entries)
+        if (entry.value.length > 1) entry.key: entry.value,
+    };
+  }
+
   /// Generates the next sequential Staff ID like `S-01`, `S-02`, ...
   static String nextStaffCode(List<Staff> existingStaff) {
     var maxNum = 0;
+    final used = <String>{};
     final pattern = RegExp(r'^S-(\d+)$', caseSensitive: false);
     for (final s in existingStaff) {
       final code = s.staffCode;
       if (code == null) continue;
-      final match = pattern.firstMatch(code.trim());
+      final norm = code.trim().toUpperCase();
+      if (norm.isNotEmpty) used.add(norm);
+      final match = pattern.firstMatch(norm);
       if (match != null) {
         final n = int.tryParse(match.group(1)!) ?? 0;
         if (n > maxNum) maxNum = n;
       }
     }
-    final next = maxNum + 1;
+    var next = maxNum + 1;
+    while (used.contains('S-${next.toString().padLeft(2, '0')}')) {
+      next++;
+    }
     return 'S-${next.toString().padLeft(2, '0')}';
   }
 
@@ -74,6 +100,7 @@ class StaffService {
     required String businessId,
     required String name,
     required String phone,
+    String? staffCode,
     String? password,
     String? shiftStart,
     String? shiftEnd,
@@ -101,10 +128,24 @@ class StaffService {
     final sStart = (shiftStart ?? '').trim();
     final sEnd = (shiftEnd ?? '').trim();
 
-    final staffCode = (existing?.staffCode != null &&
-            existing!.staffCode!.trim().isNotEmpty)
-        ? existing.staffCode!.trim().toUpperCase()
-        : nextStaffCode(existingList);
+    final requestedCode = (staffCode ?? '').trim().toUpperCase();
+    final resolvedStaffCode = requestedCode.isNotEmpty
+        ? requestedCode
+        : ((existing?.staffCode != null &&
+                existing!.staffCode!.trim().isNotEmpty)
+            ? existing.staffCode!.trim().toUpperCase()
+            : nextStaffCode(existingList));
+
+    final conflict = existingList.where((s) {
+      if (!s.isActive) return false;
+      if (existingId != null && s.id == existingId) return false;
+      return (s.staffCode ?? '').trim().toUpperCase() == resolvedStaffCode;
+    }).firstOrNull;
+    if (conflict != null) {
+      throw StaffException(
+        'Staff ID "$resolvedStaffCode" is already assigned to ${conflict.name}. Choose a different ID.',
+      );
+    }
 
     String? passwordHash = existing?.passwordHash;
     String? passwordSalt = existing?.passwordSalt;
@@ -118,7 +159,7 @@ class StaffService {
       businessId: businessId,
       name: name.trim(),
       phone: phone.trim(),
-      staffCode: staffCode,
+      staffCode: resolvedStaffCode,
       passwordHash: passwordHash,
       passwordSalt: passwordSalt,
       shiftStart: sStart.isEmpty ? null : sStart,
@@ -151,12 +192,18 @@ class StaffService {
     }
 
     final activeStaff = await _db.getStaff();
-    final staff = activeStaff
+    final matches = activeStaff
         .where((s) => (s.staffCode ?? '').trim().toUpperCase() == code)
-        .firstOrNull;
-    if (staff == null) {
+        .toList();
+    if (matches.isEmpty) {
       throw StaffException('Staff ID "$code" not found.');
     }
+    if (matches.length > 1) {
+      throw StaffException(
+        'Duplicate Staff ID "$code" detected on this device. Ask the store owner to resolve it in Staff Setup.',
+      );
+    }
+    final staff = matches.first;
     if (!staff.hasPassword) {
       throw StaffException(
         'No password set for $code yet. Ask the owner to set one in Staff Setup.',

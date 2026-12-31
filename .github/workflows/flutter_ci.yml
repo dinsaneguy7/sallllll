@@ -66,10 +66,26 @@ jobs:
         run: flutter test
 
       - name: Build Flutter Web (release, offline-safe)
-        run: flutter build web --release --no-wasm-dry-run
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://utauiiigbpkaqheypemq.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SYNC_MODE_DEFAULT: ${{ vars.SYNC_MODE_DEFAULT || 'hybrid' }}
+        run: |
+          flutter build web --release --no-wasm-dry-run \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --dart-define=SYNC_MODE_DEFAULT="$SYNC_MODE_DEFAULT"
 
       - name: Build Android Debug APK
-        run: flutter build apk --debug
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://utauiiigbpkaqheypemq.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SYNC_MODE_DEFAULT: ${{ vars.SYNC_MODE_DEFAULT || 'hybrid' }}
+        run: |
+          flutter build apk --debug \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --dart-define=SYNC_MODE_DEFAULT="$SYNC_MODE_DEFAULT"
 
       - name: Package versioned artifacts into releases/releasevX.xxx.xx
         run: |

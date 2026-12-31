@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/security/pin_hasher.dart';
+import '../../core/sync/supabase_build_config.dart';
 import '../../core/sync/sync_config.dart';
 import '../../core/sync/sync_engine.dart';
 import '../models/models.dart';
@@ -54,6 +55,9 @@ class AppController extends ChangeNotifier {
 
   SyncStatusSnapshot get syncStatus => syncEngine.status;
 
+  Map<String, List<Staff>> get duplicateStaffCodes =>
+      StaffService.findDuplicateStaffCodes(staffList);
+
   String get businessId => business?.id ?? _pendingBusinessId;
   bool get hasOwners => owners.isNotEmpty;
   bool get isLoggedIn => currentOwnerId != null;
@@ -90,7 +94,8 @@ class AppController extends ChangeNotifier {
 
   static Future<AppController> initialize(AppDatabase db) async {
     final controller = AppController._(db);
-    controller.syncConfig = await db.getSyncConfig();
+    final storedConfig = await db.getSyncConfig();
+    controller.syncConfig = SupabaseBuildConfig.applyDefaults(storedConfig);
     await controller.refresh(triggerSync: false);
     await controller.syncEngine.configure(controller.syncConfig);
     return controller;
@@ -271,6 +276,7 @@ class AppController extends ChangeNotifier {
     String? existingId,
     required String name,
     required String phone,
+    String? staffCode,
     String? password,
     String? shiftStart,
     String? shiftEnd,
@@ -281,6 +287,7 @@ class AppController extends ChangeNotifier {
       businessId: businessId,
       name: name,
       phone: phone,
+      staffCode: staffCode,
       password: password,
       shiftStart: shiftStart,
       shiftEnd: shiftEnd,

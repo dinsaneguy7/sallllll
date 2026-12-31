@@ -12,8 +12,8 @@ import '../presentation/setup/service_tree_screen.dart';
 import '../presentation/setup/setup_hub_screen.dart';
 import '../presentation/setup/setup_preview_screen.dart';
 import '../presentation/setup/staff_list_screen.dart';
-import '../presentation/settings/sync_settings_screen.dart';
 import '../presentation/staff/staff_login_screen.dart';
+import '../presentation/superadmin/superadmin_console_screen.dart';
 import '../presentation/welcome/welcome_screen.dart';
 
 class AppRoutes {
@@ -29,6 +29,7 @@ class AppRoutes {
   static const dashboard = '/dashboard';
   static const analytics = '/analytics';
   static const syncSettings = '/settings/sync';
+  static const superadmin = '/superadmin';
   static const kiosk = '/kiosk';
   static const staffLogin = '/staff-login';
 
@@ -96,9 +97,10 @@ class AppRoutes {
           builder: (_) => const AdminAnalyticsScreen(),
         );
       case syncSettings:
+      case superadmin:
         return MaterialPageRoute<void>(
           settings: settings,
-          builder: (_) => const SyncSettingsScreen(),
+          builder: (_) => const SuperadminConsoleScreen(),
         );
       case kiosk:
         return MaterialPageRoute<void>(

@@ -104,6 +104,101 @@ class SupabaseRestClient {
     }
   }
 
+  /// Calls a PostgreSQL RPC function (e.g. `is_superadmin`).
+  Future<dynamic> callRpc(
+    String functionName, {
+    Map<String, dynamic>? body,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/rest/v1/rpc/$functionName');
+    final response = await _send(() => _http.post(
+          uri,
+          headers: _headers(),
+          body: jsonEncode(body ?? const {}),
+        ));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        'RPC $functionName failed (${response.statusCode}): ${_extractError(response.body)}',
+        statusCode: response.statusCode,
+      );
+    }
+    if (response.body.trim().isEmpty) return null;
+    return jsonDecode(response.body);
+  }
+
+  /// Queries rows from a public table (used by Superadmin console).
+  Future<List<Map<String, dynamic>>> selectRows(
+    String table, {
+    Map<String, String>? filters,
+    String? orderBy,
+  }) async {
+    final params = <String, String>{
+      'select': '*',
+      if (filters != null) ...filters,
+      if (orderBy != null && orderBy.trim().isNotEmpty) 'order': orderBy.trim(),
+    };
+    final uri = Uri.parse('$_baseUrl/rest/v1/$table')
+        .replace(queryParameters: params);
+    final response = await _send(() => _http.get(uri, headers: _headers()));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        'Query on $table failed (${response.statusCode}): ${_extractError(response.body)}',
+        statusCode: response.statusCode,
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) return const [];
+    return decoded
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// Inserts a single row and returns the created representation.
+  Future<Map<String, dynamic>> insertRow(
+    String table,
+    Map<String, dynamic> row,
+  ) async {
+    final uri = Uri.parse('$_baseUrl/rest/v1/$table');
+    final response = await _send(() => _http.post(
+          uri,
+          headers: _headers(prefer: 'return=representation'),
+          body: jsonEncode(row),
+        ));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        'Insert into $table failed (${response.statusCode}): ${_extractError(response.body)}',
+        statusCode: response.statusCode,
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+      return Map<String, dynamic>.from(decoded.first as Map);
+    }
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    return row;
+  }
+
+  /// Updates rows matching [match] (e.g. `{'id': 'eq.abc'}`).
+  Future<void> patchRows(
+    String table, {
+    required Map<String, String> match,
+    required Map<String, dynamic> values,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/rest/v1/$table')
+        .replace(queryParameters: match);
+    final response = await _send(() => _http.patch(
+          uri,
+          headers: _headers(prefer: 'return=minimal'),
+          body: jsonEncode(values),
+        ));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        'Update on $table failed (${response.statusCode}): ${_extractError(response.body)}',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
   /// Upserts a batch of rows into a public table using PostgREST merge-duplicates.
   Future<void> upsertRows(
     String table,

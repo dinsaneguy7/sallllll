@@ -40,10 +40,16 @@ class WelcomeScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      Text(
-                        'KioskKhata',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                      GestureDetector(
+                        onLongPress: () => Navigator.pushNamed(
+                          context,
+                          AppRoutes.superadmin,
+                        ),
+                        child: Text(
+                          'KioskKhata',
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 6),
