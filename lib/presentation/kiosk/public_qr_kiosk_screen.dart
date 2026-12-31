@@ -36,7 +36,7 @@ class _PublicQrKioskScreenState extends State<PublicQrKioskScreen> {
 
   SupabaseRestClient? _client() {
     if (widget.restClient != null) return widget.restClient;
-    if (!SupabaseBuildConfig.hasDefaults) return null;
+    if (!SupabaseBuildConfig.hasCompiledCredentials) return null;
     return SupabaseRestClient(
       supabaseUrl: SupabaseBuildConfig.defaultUrl,
       anonKey: SupabaseBuildConfig.defaultAnonKey,

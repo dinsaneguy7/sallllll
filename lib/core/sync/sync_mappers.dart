@@ -171,7 +171,6 @@ class SyncMappers {
     return Staff(
       id: r['id'] as String,
       businessId: (r['branch_id'] as String?) ?? '',
-      ownerCode: r['owner_code'] as String?,
       name: r['name'] as String,
       phone: r['phone'] as String,
       staffCode: r['staff_code'] as String?,
