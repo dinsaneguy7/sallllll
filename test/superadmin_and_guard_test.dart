@@ -204,7 +204,7 @@ void main() {
       );
 
       expect(calls[0], 'POST /rest/v1/rpc/is_superadmin');
-      expect(calls[1], 'GET /rest/v1/tenants?select=*&order=created_at.desc');
+      expect(calls[1], 'GET /rest/v1/tenants?select=%2A&order=created_at.desc');
       expect(calls[2], 'POST /rest/v1/tenants');
       expect(calls[3], 'PATCH /rest/v1/branches?id=eq.br_1');
       client.dispose();
