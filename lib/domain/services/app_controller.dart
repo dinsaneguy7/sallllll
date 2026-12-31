@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/db/app_database.dart';
 import '../../core/security/pin_hasher.dart';
 import '../../core/sync/supabase_build_config.dart';
+import '../../core/sync/supabase_rest_client.dart';
 import '../../core/sync/sync_config.dart';
 import '../../core/sync/sync_engine.dart';
 import '../models/models.dart';
@@ -113,6 +114,118 @@ class AppController extends ChangeNotifier {
     syncConfig = syncEngine.config;
     notifyListeners();
     return status;
+  }
+
+  /// Signs in a shop owner using the auto-generated Shop ID (email) and
+  /// password, automatically binds this device to their tenant & branch, and
+  /// pulls their store data. Never exposes technical details in errors.
+  Future<({bool needsLocalPinSetup, bool isLive})> signInShopAccount({
+    required String loginId,
+    required String password,
+  }) async {
+    final cfg = SupabaseBuildConfig.applyDefaults(syncConfig);
+    if (!cfg.hasCredentials) {
+      throw AuthException(
+        'This device is not ready for online sign-in yet. Please contact support.',
+      );
+    }
+    final email = loginId.trim();
+    if (email.isEmpty || password.isEmpty) {
+      throw AuthException('Please enter your Shop ID and password.');
+    }
+
+    final anonClient = SupabaseRestClient(
+      supabaseUrl: cfg.supabaseUrl!,
+      anonKey: cfg.supabaseAnonKey!,
+    );
+    try {
+      final session = await anonClient.signInWithPasswordSession(
+        email: email,
+        password: password,
+      );
+      final authed = SupabaseRestClient(
+        supabaseUrl: cfg.supabaseUrl!,
+        anonKey: cfg.supabaseAnonKey!,
+        accessToken: session.accessToken,
+      );
+      try {
+        final memberships = await authed.selectRows(
+          'tenant_memberships',
+          filters: {
+            'user_id': 'eq.${session.userId}',
+            'is_active': 'eq.true',
+          },
+          orderBy: 'created_at.asc',
+        );
+        if (memberships.isEmpty) {
+          throw AuthException(
+            'No active shop is linked to this account yet. Please contact support.',
+          );
+        }
+        final membership = memberships.first;
+        final tenantId = membership['tenant_id']?.toString() ?? '';
+        var branchId = membership['branch_id']?.toString() ?? '';
+        var syncMode = cfg.mode;
+
+        if (branchId.isEmpty) {
+          final branches = await authed.selectRows(
+            'branches',
+            filters: {'tenant_id': 'eq.$tenantId'},
+            orderBy: 'created_at.asc',
+          );
+          if (branches.isEmpty) {
+            throw AuthException(
+              'No branch is set up for this shop yet. Please contact support.',
+            );
+          }
+          branchId = branches.first['id']?.toString() ?? '';
+          syncMode = SyncModeCodec.fromDb(
+            branches.first['sync_mode_default']?.toString(),
+          );
+        } else {
+          final branches = await authed.selectRows(
+            'branches',
+            filters: {'id': 'eq.$branchId'},
+          );
+          if (branches.isNotEmpty) {
+            syncMode = SyncModeCodec.fromDb(
+              branches.first['sync_mode_default']?.toString(),
+            );
+          }
+        }
+
+        final nextConfig = cfg.copyWith(
+          mode: syncMode,
+          tenantId: tenantId,
+          branchId: branchId,
+          deviceId: cfg.deviceId ?? 'dev_${DateTime.now().millisecondsSinceEpoch}',
+          deviceName: cfg.deviceName ?? 'Shop Device',
+          deviceRole: DeviceRole.owner,
+        );
+        syncEngine.setAccessToken(session.accessToken);
+        await saveSyncConfig(nextConfig);
+        await syncNow();
+        await refresh(triggerSync: false);
+
+        if (owners.isNotEmpty) {
+          currentOwnerId = owners.first.id;
+          notifyListeners();
+          return (needsLocalPinSetup: false, isLive: isLive);
+        }
+        return (needsLocalPinSetup: true, isLive: false);
+      } finally {
+        authed.dispose();
+      }
+    } on SyncException catch (e) {
+      if (e.isOffline) {
+        throw AuthException(
+          'Unable to connect right now. Check your internet and try again.',
+        );
+      }
+      throw AuthException('Incorrect Shop ID or password.');
+    } finally {
+      anonClient.dispose();
+    }
   }
 
   Future<void> refresh({bool triggerSync = true}) async {

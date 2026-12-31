@@ -21,14 +21,71 @@ class AdminLoginScreen extends StatefulWidget {
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _pinCtrl = TextEditingController();
+  final _loginIdCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
   String? _selectedOwnerId;
+  bool _useShopAccount = false;
+  bool _obscurePassword = true;
   bool _submitting = false;
   String? _error;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppScope.read(context).owners.isEmpty) {
+      _useShopAccount = true;
+    }
+  }
+
+  @override
   void dispose() {
     _pinCtrl.dispose();
+    _loginIdCtrl.dispose();
+    _passwordCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _submitShopAccount() async {
+    final loginId = _loginIdCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    if (loginId.isEmpty || password.isEmpty) {
+      setState(() => _error = 'Please enter your Shop ID and password.');
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      final controller = AppScope.read(context);
+      final result = await controller.signInShopAccount(
+        loginId: loginId,
+        password: password,
+      );
+      _passwordCtrl.clear();
+      if (!mounted) return;
+      if (widget.returnToCaller) {
+        Navigator.pop(context, true);
+      } else if (result.needsLocalPinSetup) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.register,
+          (route) => route.isFirst,
+        );
+      } else {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          result.isLive ? AppRoutes.dashboard : AppRoutes.setupHub,
+          (route) => route.isFirst,
+        );
+      }
+    } on AuthException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -104,102 +161,175 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           ),
                           const SizedBox(height: 16),
                         ],
-                        if (owners.length > 1) ...[
+                        if (_useShopAccount) ...[
                           const Text(
-                            'Select Admin',
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                            'Sign in with Shop ID & Password',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          const SizedBox(height: 8),
-                          for (final owner in owners)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(10),
-                                onTap: () =>
-                                    setState(() => _selectedOwnerId = owner.id),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: owner.id == effectiveOwnerId
-                                          ? Theme.of(context).colorScheme.primary
-                                          : const Color(0xFFD0D9D5),
-                                      width: owner.id == effectiveOwnerId ? 2 : 1,
-                                    ),
-                                    color: owner.id == effectiveOwnerId
-                                        ? const Color(0xFFEAF5F3)
-                                        : Colors.white,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              owner.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            Text(
-                                              owner.phone,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                color: Color(0xFF5A6862),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      if (owner.id == effectiveOwnerId)
-                                        Icon(
-                                          Icons.check_circle,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .primary,
-                                        ),
-                                    ],
-                                  ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _loginIdCtrl,
+                            autofocus: true,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Shop ID',
+                              hintText: 'e.g. salon1@kioskkhata.local',
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _passwordCtrl,
+                            obscureText: _obscurePassword,
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              suffixIcon: IconButton(
+                                onPressed: () => setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                ),
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility
+                                      : Icons.visibility_off,
                                 ),
                               ),
                             ),
-                          const SizedBox(height: 8),
-                        ] else if (owners.isNotEmpty) ...[
-                          Text(
-                            'Signing in as ${owners.first.name}',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                            onSubmitted: (_) => _submitShopAccount(),
                           ),
-                          const SizedBox(height: 12),
-                        ],
-                        TextFormField(
-                          controller: _pinCtrl,
-                          obscureText: true,
-                          autofocus: true,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(6),
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            onPressed: _submitting ? null : _submitShopAccount,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                _submitting ? 'Signing in...' : 'Sign In',
+                              ),
+                            ),
+                          ),
+                          if (owners.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: () => setState(() {
+                                _useShopAccount = false;
+                                _error = null;
+                              }),
+                              child: const Text('Use Admin PIN instead'),
+                            ),
                           ],
-                          decoration: const InputDecoration(
-                            labelText: 'Admin PIN (4–6 digits)',
+                        ] else ...[
+                          if (owners.length > 1) ...[
+                            const Text(
+                              'Select Admin',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 8),
+                            for (final owner in owners)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => setState(
+                                      () => _selectedOwnerId = owner.id),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: owner.id == effectiveOwnerId
+                                            ? Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                            : const Color(0xFFD0D9D5),
+                                        width:
+                                            owner.id == effectiveOwnerId ? 2 : 1,
+                                      ),
+                                      color: owner.id == effectiveOwnerId
+                                          ? const Color(0xFFEAF5F3)
+                                          : Colors.white,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                owner.name,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              Text(
+                                                owner.phone,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color: Color(0xFF5A6862),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (owner.id == effectiveOwnerId)
+                                          Icon(
+                                            Icons.check_circle,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                          ] else if (owners.isNotEmpty) ...[
+                            Text(
+                              'Signing in as ${owners.first.name}',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          TextFormField(
+                            controller: _pinCtrl,
+                            obscureText: true,
+                            autofocus: true,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(6),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Admin PIN (4–6 digits)',
+                            ),
+                            validator: Validators.pin,
+                            onFieldSubmitted: (_) => _submit(),
                           ),
-                          validator: Validators.pin,
-                          onFieldSubmitted: (_) => _submit(),
-                        ),
-                        const SizedBox(height: 20),
-                        FilledButton(
-                          onPressed: _submitting ? null : _submit,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(_submitting ? 'Checking...' : 'Login'),
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            onPressed: _submitting ? null : _submit,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child:
+                                  Text(_submitting ? 'Checking...' : 'Login'),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _useShopAccount = true;
+                              _error = null;
+                            }),
+                            child: const Text(
+                              'Sign in with Shop ID & Password',
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         TextButton(
                           onPressed: () => Navigator.pop(context),

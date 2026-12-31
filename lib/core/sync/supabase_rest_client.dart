@@ -57,8 +57,9 @@ class SupabaseRestClient {
     };
   }
 
-  /// Signs in an existing Supabase Auth user and returns the access token.
-  Future<String> signInWithPassword({
+  /// Signs in an existing Supabase Auth user and returns both access token
+  /// and Auth user ID.
+  Future<({String accessToken, String userId})> signInWithPasswordSession({
     required String email,
     required String password,
   }) async {
@@ -77,16 +78,30 @@ class SupabaseRestClient {
     final body = _decodeJsonMap(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SyncException(
-        (body['error_description'] ?? body['msg'] ?? 'Supabase sign-in failed.')
+        (body['error_description'] ?? body['msg'] ?? 'Sign-in failed.')
             .toString(),
         statusCode: response.statusCode,
       );
     }
     final token = body['access_token'] as String?;
-    if (token == null || token.isEmpty) {
-      throw SyncException('Supabase did not return an access token.');
+    final userMap = body['user'];
+    final userId = userMap is Map ? userMap['id']?.toString() : null;
+    if (token == null || token.isEmpty || userId == null || userId.isEmpty) {
+      throw SyncException('Sign-in response was incomplete.');
     }
-    return token;
+    return (accessToken: token, userId: userId);
+  }
+
+  /// Signs in an existing Supabase Auth user and returns the access token.
+  Future<String> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final session = await signInWithPasswordSession(
+      email: email,
+      password: password,
+    );
+    return session.accessToken;
   }
 
   /// Checks whether the Supabase project REST gateway is reachable.

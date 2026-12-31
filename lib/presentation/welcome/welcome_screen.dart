@@ -71,7 +71,8 @@ class WelcomeScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         OutlinedButton(
-                          onPressed: null,
+                          onPressed: () =>
+                              Navigator.pushNamed(context, AppRoutes.login),
                           child: const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
                             child: Text('Login'),
@@ -79,7 +80,7 @@ class WelcomeScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'No admin registered yet. Tap Register to start setup.',
+                          'Have a Shop ID & password? Tap Login. Or Register to set up offline.',
                           textAlign: TextAlign.center,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: const Color(0xFF6B7772),

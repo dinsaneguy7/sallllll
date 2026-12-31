@@ -142,6 +142,12 @@ class _SuperadminConsoleScreenState extends State<SuperadminConsoleScreen>
         if (!mounted) return;
         final controller = AppScope.read(context);
         controller.syncEngine.setAccessToken(token);
+        await controller.saveSyncConfig(
+          controller.syncConfig.copyWith(
+            supabaseUrl: url,
+            supabaseAnonKey: key,
+          ),
+        );
         setState(() {
           _accessToken = token;
           _authorized = true;
