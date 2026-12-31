@@ -6,6 +6,7 @@ import '../presentation/auth/admin_login_screen.dart';
 import '../presentation/auth/admin_register_screen.dart';
 import '../presentation/dashboard/owner_dashboard_screen.dart';
 import '../presentation/kiosk/customer_kiosk_screen.dart';
+import '../presentation/kiosk/public_qr_kiosk_screen.dart';
 import '../presentation/setup/business_form_screen.dart';
 import '../presentation/setup/co_owners_screen.dart';
 import '../presentation/setup/service_tree_screen.dart';
@@ -31,6 +32,7 @@ class AppRoutes {
   static const syncSettings = '/settings/sync';
   static const superadmin = '/superadmin';
   static const kiosk = '/kiosk';
+  static const publicKioskPrefix = '/k/';
   static const staffLogin = '/staff-login';
 
   static Route<dynamic> onGenerateRoute(
@@ -39,6 +41,15 @@ class AppRoutes {
   }) {
     final args = settings.arguments;
     final fromRegister = args is Map && args['fromRegister'] == true;
+    final routeName = settings.name ?? welcome;
+    if (routeName.startsWith(publicKioskPrefix) &&
+        routeName.length > publicKioskPrefix.length) {
+      final pfx = routeName.substring(publicKioskPrefix.length).split('/').first;
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => PublicQrKioskScreen(prefix: pfx),
+      );
+    }
 
     switch (settings.name) {
       case welcome:

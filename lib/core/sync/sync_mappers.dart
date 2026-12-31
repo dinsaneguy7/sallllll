@@ -64,6 +64,9 @@ class SyncMappers {
       'off_days': b.offDays,
       'override_reasons': b.effectiveOverrideReasons,
       'is_live': b.isLive,
+      'latitude': b.latitude,
+      'longitude': b.longitude,
+      'geofence_radius_m': b.geofenceRadiusM,
       'last_modified_by_device': deviceId,
       'created_at': b.createdAt,
       'updated_at': b.updatedAt,
@@ -83,6 +86,9 @@ class SyncMappers {
       overrideReasons: _stringList(r['override_reasons']).isEmpty
           ? Business.defaultOverrideReasons
           : _stringList(r['override_reasons']),
+      latitude: (r['latitude'] as num?)?.toDouble(),
+      longitude: (r['longitude'] as num?)?.toDouble(),
+      geofenceRadiusM: (r['geofence_radius_m'] as num?)?.toInt() ?? 10,
       createdAt: (r['created_at'] as String?) ?? _nowIso(),
       updatedAt: (r['updated_at'] as String?) ?? _nowIso(),
     );
@@ -100,6 +106,7 @@ class SyncMappers {
       'id': o.id,
       'tenant_id': tenantId,
       'branch_id': branchId,
+      'owner_code': o.ownerCode,
       'name': o.name,
       'phone': o.phone,
       'email': o.email,
@@ -118,6 +125,7 @@ class SyncMappers {
     return Owner(
       id: r['id'] as String,
       businessId: (r['branch_id'] as String?) ?? '',
+      ownerCode: r['owner_code'] as String?,
       name: r['name'] as String,
       phone: r['phone'] as String,
       email: r['email'] as String?,
@@ -163,6 +171,7 @@ class SyncMappers {
     return Staff(
       id: r['id'] as String,
       businessId: (r['branch_id'] as String?) ?? '',
+      ownerCode: r['owner_code'] as String?,
       name: r['name'] as String,
       phone: r['phone'] as String,
       staffCode: r['staff_code'] as String?,

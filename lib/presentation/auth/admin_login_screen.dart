@@ -21,6 +21,7 @@ class AdminLoginScreen extends StatefulWidget {
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _pinCtrl = TextEditingController();
+  final _ownerCodeCtrl = TextEditingController();
   final _loginIdCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   String? _selectedOwnerId;
@@ -40,6 +41,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   @override
   void dispose() {
     _pinCtrl.dispose();
+    _ownerCodeCtrl.dispose();
     _loginIdCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
@@ -97,7 +99,19 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       return;
     }
 
-    final ownerId = _selectedOwnerId ?? owners.first.id;
+    final typedCode = _ownerCodeCtrl.text.trim().toUpperCase();
+    String ownerId = _selectedOwnerId ?? owners.first.id;
+    if (typedCode.isNotEmpty) {
+      final matched = owners.where((o) {
+        final code = (o.ownerCode ?? '').trim().toUpperCase();
+        return code == typedCode || o.id.toUpperCase() == typedCode;
+      }).firstOrNull;
+      if (matched == null) {
+        setState(() => _error = 'Admin User ID "$typedCode" not found.');
+        return;
+      }
+      ownerId = matched.id;
+    }
     setState(() {
       _submitting = true;
       _error = null;
@@ -295,6 +309,20 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                             ),
                             const SizedBox(height: 12),
                           ],
+                          TextFormField(
+                            controller: _ownerCodeCtrl,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: InputDecoration(
+                              labelText: 'Admin User ID (optional)',
+                              hintText: owners.isNotEmpty &&
+                                      (owners.first.ownerCode ?? '').isNotEmpty
+                                  ? 'e.g. ${owners.first.ownerCode}'
+                                  : 'e.g. SAL-A01',
+                              prefixIcon:
+                                  const Icon(Icons.badge_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
                           TextFormField(
                             controller: _pinCtrl,
                             obscureText: true,

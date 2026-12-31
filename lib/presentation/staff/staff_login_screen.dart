@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app.dart';
+import '../../core/location/geofence_helper.dart';
+import '../../core/sync/sync_config.dart';
 import '../../domain/services/staff_service.dart';
 import '../auth/admin_login_screen.dart';
 import 'staff_status_screen.dart';
@@ -21,6 +23,8 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _codeCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _latCtrl = TextEditingController();
+  final _lonCtrl = TextEditingController();
   bool _obscurePassword = true;
   bool _submitting = false;
   String? _error;
@@ -37,18 +41,42 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   void dispose() {
     _codeCtrl.dispose();
     _passwordCtrl.dispose();
+    _latCtrl.dispose();
+    _lonCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final controller = AppScope.read(context);
+    final business = controller.business;
+    final mode = controller.syncConfig.mode;
+
+    if (mode != SyncMode.offlineOnly && (business?.hasGpsLocation ?? false)) {
+      final deviceLat = double.tryParse(_latCtrl.text.trim());
+      final deviceLon = double.tryParse(_lonCtrl.text.trim());
+      final check = GeofenceHelper.evaluateStaffAccess(
+        mode: mode,
+        shopLat: business?.latitude,
+        shopLon: business?.longitude,
+        deviceLat: deviceLat,
+        deviceLon: deviceLon,
+        radiusMeters:
+            business?.geofenceRadiusM ?? GeofenceHelper.defaultRadiusMeters,
+      );
+      if (!check.allowed) {
+        setState(() => _error = check.message);
+        return;
+      }
+    }
+
     setState(() {
       _submitting = true;
       _error = null;
     });
 
     try {
-      final staff = await AppScope.read(context).authenticateStaff(
+      final staff = await controller.authenticateStaff(
         staffCode: _codeCtrl.text,
         password: _passwordCtrl.text,
       );
@@ -147,7 +175,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                           autofocus: widget.initialStaffCode == null,
                           decoration: const InputDecoration(
                             labelText: 'Staff ID',
-                            hintText: 'e.g. S-01',
+                            hintText: 'e.g. SAL-S01',
                             prefixIcon: Icon(Icons.person_outline_rounded),
                           ),
                           validator: (v) => (v ?? '').trim().isEmpty
@@ -178,6 +206,68 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                               : null,
                           onFieldSubmitted: (_) => _submit(),
                         ),
+                        if (AppScope.of(context).syncConfig.mode !=
+                                SyncMode.offlineOnly &&
+                            (AppScope.of(context).business?.hasGpsLocation ??
+                                false)) ...[
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3F8F6),
+                              borderRadius: BorderRadius.circular(10),
+                              border:
+                                  Border.all(color: const Color(0xFFCDE2DC)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Shop Check-in Verification (within ${AppScope.of(context).business?.geofenceRadiusM ?? 10}m)',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F514B),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _latCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(
+                                          decimal: true,
+                                          signed: true,
+                                        ),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Latitude',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _lonCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(
+                                          decimal: true,
+                                          signed: true,
+                                        ),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Longitude',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 20),
                         FilledButton(
                           onPressed: _submitting ? null : _submit,

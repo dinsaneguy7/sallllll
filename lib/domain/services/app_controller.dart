@@ -311,6 +311,10 @@ class AppController extends ChangeNotifier {
     required String openTime,
     required String closeTime,
     required List<String> offDays,
+    double? latitude,
+    double? longitude,
+    bool clearGpsLocation = false,
+    int? geofenceRadiusM,
   }) async {
     final saved = await businessService.saveBusiness(
       businessId: businessId,
@@ -320,6 +324,10 @@ class AppController extends ChangeNotifier {
       openTime: openTime,
       closeTime: closeTime,
       offDays: offDays,
+      latitude: latitude,
+      longitude: longitude,
+      clearGpsLocation: clearGpsLocation,
+      geofenceRadiusM: geofenceRadiusM,
     );
     await refresh();
     return saved;

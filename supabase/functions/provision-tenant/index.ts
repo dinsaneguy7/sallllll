@@ -40,6 +40,23 @@ function generatePassword(): string {
   return `KK-${randomCode(4)}-${randomCode(4)}`;
 }
 
+function basePrefixFromName(name: string, slug: string): string {
+  const lettersOnly = (name || slug).toUpperCase().replace(/[^A-Z]/g, "");
+  if (lettersOnly.length >= 3) return lettersOnly.slice(0, 3);
+  return lettersOnly.padEnd(3, "X");
+}
+
+function nextPrefixCandidate(base: string, idx: number): string {
+  if (idx === 0) return base;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  if (idx <= 26) {
+    return `${base.slice(0, 2)}${alphabet[(idx - 1) % 26]}`;
+  }
+  const second = alphabet[Math.floor((idx - 1) / 26) % 26];
+  const third = alphabet[(idx - 1) % 26];
+  return `${base.slice(0, 1)}${second}${third}`;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -126,6 +143,30 @@ Deno.serve(async (req: Request) => {
     const loginEmail = customEmail || `${slug}@kioskkhata.local`;
     const generatedPassword = generatePassword();
 
+    // Auto-generate unique 3-letter tenant prefix (e.g. SAL)
+    const rawRequestedPrefix = String(body?.prefix ?? "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z]/g, "")
+      .slice(0, 3);
+    const prefixBase = rawRequestedPrefix.length === 3
+      ? rawRequestedPrefix
+      : basePrefixFromName(name, slug);
+    let prefix = prefixBase;
+    for (let i = 0; i < 100; i++) {
+      const candidate = nextPrefixCandidate(prefixBase, i);
+      const { data: existingPfx } = await admin
+        .from("tenants")
+        .select("id")
+        .eq("prefix", candidate)
+        .maybeSingle();
+      if (!existingPfx) {
+        prefix = candidate;
+        break;
+      }
+    }
+    const ownerCode = `${prefix}-A01`;
+
     // 4. Create Supabase Auth user (auto-confirmed, no email verification wait)
     const { data: createdAuth, error: authErr } =
       await admin.auth.admin.createUser({
@@ -147,7 +188,7 @@ Deno.serve(async (req: Request) => {
     // 5. Insert tenant -> default branch -> owner membership
     const { data: tenant, error: tenantErr } = await admin
       .from("tenants")
-      .insert({ name, slug, plan, is_active: true })
+      .insert({ name, slug, prefix, plan, is_active: true })
       .select("*")
       .single();
 
@@ -207,6 +248,8 @@ Deno.serve(async (req: Request) => {
       {
         tenant,
         branch,
+        prefix,
+        owner_code: ownerCode,
         owner_user_id: ownerUserId,
         login_email: loginEmail,
         password: generatedPassword,

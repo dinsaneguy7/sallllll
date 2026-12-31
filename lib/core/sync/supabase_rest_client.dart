@@ -165,6 +165,39 @@ class SupabaseRestClient {
     return jsonDecode(response.body);
   }
 
+  /// Fetches the public, read-only menu & aggregate queue summary for a shop's
+  /// QR kiosk route (`/k/<PREFIX>`). Never returns other customers' data.
+  Future<Map<String, dynamic>> getPublicKioskMenu(String prefix) async {
+    final res = await callRpc(
+      'get_public_kiosk_menu',
+      body: {'p_prefix': prefix.trim().toUpperCase()},
+    );
+    if (res is Map) return Map<String, dynamic>.from(res);
+    throw SyncException('Unexpected kiosk menu response.');
+  }
+
+  /// Creates a single customer ticket via the public QR kiosk RPC and returns
+  /// only that customer's own token receipt.
+  Future<Map<String, dynamic>> createPublicKioskTicket({
+    required String prefix,
+    required String customerName,
+    required String serviceNodeId,
+    String? preferredStaffId,
+  }) async {
+    final res = await callRpc(
+      'create_public_kiosk_ticket',
+      body: {
+        'p_prefix': prefix.trim().toUpperCase(),
+        'p_customer_name': customerName.trim(),
+        'p_service_node_id': serviceNodeId.trim(),
+        if (preferredStaffId != null && preferredStaffId.trim().isNotEmpty)
+          'p_preferred_staff_id': preferredStaffId.trim(),
+      },
+    );
+    if (res is Map) return Map<String, dynamic>.from(res);
+    throw SyncException('Unexpected ticket response.');
+  }
+
   /// Queries rows from a public table (used by Superadmin console).
   Future<List<Map<String, dynamic>>> selectRows(
     String table, {

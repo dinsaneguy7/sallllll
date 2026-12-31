@@ -22,6 +22,9 @@ class _BusinessFormScreenState extends State<BusinessFormScreen> {
   final _phoneCtrl = TextEditingController();
   final _openCtrl = TextEditingController(text: '09:00');
   final _closeCtrl = TextEditingController(text: '20:00');
+  final _latCtrl = TextEditingController();
+  final _lonCtrl = TextEditingController();
+  final _radiusCtrl = TextEditingController(text: '10');
   final Set<String> _offDays = {};
   bool _initialized = false;
   bool _saving = false;
@@ -38,6 +41,13 @@ class _BusinessFormScreenState extends State<BusinessFormScreen> {
       _phoneCtrl.text = business.phone;
       _openCtrl.text = business.openTime;
       _closeCtrl.text = business.closeTime;
+      if (business.latitude != null) {
+        _latCtrl.text = business.latitude!.toStringAsFixed(6);
+      }
+      if (business.longitude != null) {
+        _lonCtrl.text = business.longitude!.toStringAsFixed(6);
+      }
+      _radiusCtrl.text = business.geofenceRadiusM.toString();
       _offDays.addAll(business.offDays);
     }
     _initialized = true;
@@ -50,6 +60,9 @@ class _BusinessFormScreenState extends State<BusinessFormScreen> {
     _phoneCtrl.dispose();
     _openCtrl.dispose();
     _closeCtrl.dispose();
+    _latCtrl.dispose();
+    _lonCtrl.dispose();
+    _radiusCtrl.dispose();
     super.dispose();
   }
 
@@ -73,6 +86,20 @@ class _BusinessFormScreenState extends State<BusinessFormScreen> {
       return;
     }
 
+    final latText = _latCtrl.text.trim();
+    final lonText = _lonCtrl.text.trim();
+    double? lat;
+    double? lon;
+    if (latText.isNotEmpty || lonText.isNotEmpty) {
+      lat = double.tryParse(latText);
+      lon = double.tryParse(lonText);
+      if (lat == null || lon == null) {
+        setState(() => _error = 'Enter valid latitude and longitude numbers.');
+        return;
+      }
+    }
+    final radius = int.tryParse(_radiusCtrl.text.trim()) ?? 10;
+
     setState(() {
       _saving = true;
       _error = null;
@@ -86,6 +113,10 @@ class _BusinessFormScreenState extends State<BusinessFormScreen> {
         openTime: _openCtrl.text,
         closeTime: _closeCtrl.text,
         offDays: _offDays.toList(),
+        latitude: lat,
+        longitude: lon,
+        clearGpsLocation: latText.isEmpty && lonText.isEmpty,
+        geofenceRadiusM: radius,
       );
       if (!mounted) return;
       if (widget.wizardMode) {
@@ -198,6 +229,91 @@ class _BusinessFormScreenState extends State<BusinessFormScreen> {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    if (AppScope.of(context).syncConfig.mode.usesCloudSync) ...[
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3F8F6),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFCDE2DC)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.location_on_outlined,
+                                  size: 18,
+                                  color: Color(0xFF0F766E),
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Shop Check-in Area (GPS Geofence)',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Staff signing in on their own phones must be within this radius of your shop.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF52605A),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _latCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                      signed: true,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Latitude',
+                                      hintText: '27.717245',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _lonCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                      signed: true,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Longitude',
+                                      hintText: '85.323961',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextFormField(
+                              controller: _radiusCtrl,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Allowed Radius (meters)',
+                                hintText: '10',
+                                helperText: 'Default: 10m (range 5–5000m)',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
                     const Text(
                       'Weekly Off-Days (Optional)',
                       style: TextStyle(fontWeight: FontWeight.w600),

@@ -19,6 +19,9 @@ class Business {
     required this.offDays,
     this.isLive = false,
     this.overrideReasons = defaultOverrideReasons,
+    this.latitude,
+    this.longitude,
+    this.geofenceRadiusM = 10,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -34,8 +37,15 @@ class Business {
   /// Pre-added staff-override reasons used when a different staff starts a
   /// service that had a preferred staff selected (`v1.5`).
   final List<String> overrideReasons;
+  /// Optional exact shop GPS coordinates (used for staff geofence in hybrid/cloud_only).
+  final double? latitude;
+  final double? longitude;
+  /// Configurable staff check-in geofence radius in meters (default 10m).
+  final int geofenceRadiusM;
   final String createdAt;
   final String updatedAt;
+
+  bool get hasGpsLocation => latitude != null && longitude != null;
 
   List<String> get effectiveOverrideReasons =>
       overrideReasons.isEmpty ? defaultOverrideReasons : overrideReasons;
@@ -49,6 +59,10 @@ class Business {
     List<String>? offDays,
     bool? isLive,
     List<String>? overrideReasons,
+    double? latitude,
+    double? longitude,
+    bool clearGpsLocation = false,
+    int? geofenceRadiusM,
     String? updatedAt,
   }) {
     return Business(
@@ -61,6 +75,9 @@ class Business {
       offDays: offDays ?? this.offDays,
       isLive: isLive ?? this.isLive,
       overrideReasons: overrideReasons ?? this.overrideReasons,
+      latitude: clearGpsLocation ? null : (latitude ?? this.latitude),
+      longitude: clearGpsLocation ? null : (longitude ?? this.longitude),
+      geofenceRadiusM: geofenceRadiusM ?? this.geofenceRadiusM,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -76,6 +93,9 @@ class Business {
         'off_days_json': jsonEncode(offDays),
         'is_live': isLive ? 1 : 0,
         'override_reasons_json': jsonEncode(effectiveOverrideReasons),
+        'latitude': latitude,
+        'longitude': longitude,
+        'geofence_radius_m': geofenceRadiusM,
         'created_at': createdAt,
         'updated_at': updatedAt,
       };
@@ -110,6 +130,9 @@ class Business {
       offDays: offDays,
       isLive: (map['is_live'] as num? ?? 0) == 1,
       overrideReasons: overrideReasons,
+      latitude: (map['latitude'] as num?)?.toDouble(),
+      longitude: (map['longitude'] as num?)?.toDouble(),
+      geofenceRadiusM: (map['geofence_radius_m'] as num?)?.toInt() ?? 10,
       createdAt: map['created_at'] as String,
       updatedAt: map['updated_at'] as String,
     );
@@ -120,6 +143,7 @@ class Owner {
   const Owner({
     required this.id,
     required this.businessId,
+    this.ownerCode,
     required this.name,
     required this.phone,
     this.email,
@@ -134,6 +158,8 @@ class Owner {
 
   final String id;
   final String businessId;
+  /// Globally unique prefixed owner/admin code, e.g. `SAL-A01`.
+  final String? ownerCode;
   final String name;
   final String phone;
   final String? email;
@@ -146,6 +172,7 @@ class Owner {
   final String createdAt;
 
   Owner copyWith({
+    String? ownerCode,
     String? name,
     String? phone,
     String? email,
@@ -156,6 +183,7 @@ class Owner {
     return Owner(
       id: id,
       businessId: businessId,
+      ownerCode: ownerCode ?? this.ownerCode,
       name: name ?? this.name,
       phone: phone ?? this.phone,
       email: email ?? this.email,
@@ -172,6 +200,7 @@ class Owner {
   Map<String, dynamic> toJson() => {
         'id': id,
         'business_id': businessId,
+        'owner_code': ownerCode,
         'name': name,
         'phone': phone,
         'email': email,
@@ -187,6 +216,7 @@ class Owner {
   factory Owner.fromJson(Map<String, dynamic> map) => Owner(
         id: map['id'] as String,
         businessId: map['business_id'] as String,
+        ownerCode: map['owner_code'] as String?,
         name: map['name'] as String,
         phone: map['phone'] as String,
         email: map['email'] as String?,

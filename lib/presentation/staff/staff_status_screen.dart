@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app.dart';
+import '../../core/sync/sync_config.dart';
+import '../../domain/models/models.dart';
 import '../../domain/services/queue_engine.dart';
 
 /// Simple self-service attendance screen for an authenticated staff member.
@@ -181,6 +183,8 @@ class StaffStatusScreen extends StatelessWidget {
                         onTap: () => _setStatus(context, 'leave'),
                       ),
                       const SizedBox(height: 22),
+                      _StaffJobsSection(staffId: staff.id),
+                      const SizedBox(height: 22),
                       OutlinedButton(
                         onPressed: () => Navigator.pop(context),
                         child: const Padding(
@@ -196,6 +200,245 @@ class StaffStatusScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _StaffJobsSection extends StatelessWidget {
+  const _StaffJobsSection({required this.staffId});
+
+  final String staffId;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final isCloudOnly = controller.syncConfig.mode == SyncMode.cloudOnly;
+    final serviceNameById = <String, String>{
+      for (final n in controller.serviceNodes) n.id: n.name,
+    };
+    final allToday = controller.queueCustomers.where((c) {
+      return c.status != QueueStatus.done && c.status != QueueStatus.left;
+    }).toList();
+
+    // Strictly show only customers requesting or assigned to this staff member
+    // in cloud_only mode (and by default on the staff own-device view).
+    final myJobs = allToday.where((c) {
+      final matchesCustomer =
+          c.assignedStaffId == staffId || c.preferredStaffId == staffId;
+      final matchesSelection = c.effectiveServiceSelections.any(
+        (s) => s.assignedStaffId == staffId || s.preferredStaffId == staffId,
+      );
+      return matchesCustomer || matchesSelection;
+    }).toList();
+
+    Future<void> runAction(
+      Future<void> Function() action,
+      String okMessage,
+    ) async {
+      try {
+        await action();
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(okMessage), duration: const Duration(seconds: 2)),
+          );
+        }
+      } on QueueException catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.message)),
+          );
+        }
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.work_outline_rounded,
+              size: 18,
+              color: Color(0xFF0F766E),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'My Jobs (${myJobs.length})',
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const Spacer(),
+            if (isCloudOnly)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF5F3),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'Assigned only',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0F514B),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (myJobs.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF9FAFB),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: const Text(
+              'No customers waiting for or assigned to you right now.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+            ),
+          )
+        else
+          for (final c in myJobs)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFDDE5E2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F766E),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          c.tokenCode,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          c.name,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (int i = 0; i < c.effectiveServiceSelections.length; i++)
+                    if (c.effectiveServiceSelections[i].status !=
+                            QueueStatus.done &&
+                        c.effectiveServiceSelections[i].status !=
+                            QueueStatus.left)
+                      Builder(
+                        builder: (context) {
+                          final sel = c.effectiveServiceSelections[i];
+                          final svcName = serviceNameById[sel.serviceNodeId] ??
+                              'Service';
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  svcName,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (sel.status == QueueStatus.waiting ||
+                                    sel.status == QueueStatus.onHold)
+                                  FilledButton.tonal(
+                                    onPressed: () => runAction(
+                                      () => controller.startServiceSelection(
+                                        customerId: c.id,
+                                        serviceIndex: i,
+                                        staffId: staffId,
+                                      ),
+                                      'Started ${c.tokenCode}.',
+                                    ),
+                                    child: const Text('Start'),
+                                  ),
+                                if (sel.status == QueueStatus.active) ...[
+                                  OutlinedButton(
+                                    onPressed: () => runAction(
+                                      () => controller.startServiceBuffer(
+                                        customerId: c.id,
+                                        serviceIndex: i,
+                                      ),
+                                      'Moved ${c.tokenCode} to Buffer.',
+                                    ),
+                                    child: const Text('Buffer'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => runAction(
+                                      () => controller.completeServiceSelection(
+                                        customerId: c.id,
+                                        serviceIndex: i,
+                                      ),
+                                      'Completed ${c.tokenCode}.',
+                                    ),
+                                    child: const Text('Done'),
+                                  ),
+                                ],
+                                if (sel.status == QueueStatus.buffering) ...[
+                                  FilledButton.tonal(
+                                    onPressed: () => runAction(
+                                      () => controller.resumeServiceSelection(
+                                        customerId: c.id,
+                                        serviceIndex: i,
+                                      ),
+                                      'Resumed ${c.tokenCode}.',
+                                    ),
+                                    child: const Text('Resume'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => runAction(
+                                      () => controller.completeServiceSelection(
+                                        customerId: c.id,
+                                        serviceIndex: i,
+                                      ),
+                                      'Completed ${c.tokenCode}.',
+                                    ),
+                                    child: const Text('Done'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                ],
+              ),
+            ),
+      ],
     );
   }
 }
