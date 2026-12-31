@@ -113,9 +113,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               if (controller.isLoggedIn) {
                 Navigator.pushNamed(context, AppRoutes.analytics);
               } else {
-                Navigator.pushNamed(context, AppRoutes.login).then((_) {
+                final navigator = Navigator.of(context);
+                navigator.pushNamed(AppRoutes.login).then((_) {
                   if (mounted && controller.isLoggedIn) {
-                    Navigator.pushNamed(context, AppRoutes.analytics);
+                    navigator.pushNamed(AppRoutes.analytics);
                   }
                 });
               }

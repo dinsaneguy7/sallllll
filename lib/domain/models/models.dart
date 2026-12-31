@@ -958,6 +958,8 @@ class QueueCustomer {
   }
 
   QueueCustomer copyWith({
+    int? tokenNumber,
+    String? tokenCode,
     String? name,
     String? photoBase64,
     bool clearPhoto = false,
@@ -988,8 +990,8 @@ class QueueCustomer {
       id: id,
       businessId: businessId,
       serviceDate: serviceDate,
-      tokenNumber: tokenNumber,
-      tokenCode: tokenCode,
+      tokenNumber: tokenNumber ?? this.tokenNumber,
+      tokenCode: tokenCode ?? this.tokenCode,
       name: name ?? this.name,
       photoBase64: clearPhoto ? null : (photoBase64 ?? this.photoBase64),
       serviceNodeId: serviceNodeId ?? this.serviceNodeId,

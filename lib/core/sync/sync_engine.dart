@@ -541,12 +541,8 @@ class SyncEngine {
         final nextNum = (maxTokenByDate[lc.serviceDate] ?? 0) + 1;
         maxTokenByDate[lc.serviceDate] = nextNum;
         final nextCode = 'T-${nextNum.toString().padLeft(3, '0')}';
-        final logEntry = QueueActionLog(
-          action: 'token_auto_bumped',
-          timestamp: nowIso,
-          reason:
-              'Token auto-bumped from ${lc.tokenCode} to $nextCode after offline sync conflict (confirmed online).',
-        );
+        final logEntry =
+            'token_auto_bumped|$nowIso|Token auto-bumped from ${lc.tokenCode} to $nextCode after offline sync conflict (confirmed online).';
         updatedCustomers.add(
           lc.copyWith(
             tokenNumber: nextNum,

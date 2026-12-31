@@ -342,7 +342,7 @@ void main() {
       expect(localOnline.tokenCode, 'T-030');
       expect(localOffline.tokenCode, 'T-031');
       expect(
-        localOffline.actionLogs.any((l) => l.action == 'token_auto_bumped'),
+        localOffline.actionLogs.any((l) => l.contains('token_auto_bumped')),
         isTrue,
       );
       expect(
