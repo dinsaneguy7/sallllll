@@ -225,6 +225,133 @@ void main() {
       await engine.dispose();
     });
 
+    test('hybrid mode auto-bumps offline token on 409 conflict and confirms online',
+        () async {
+      final db = InMemoryDatabase();
+      const date = '2026-12-31';
+      const ts = '2026-12-31T12:31:45Z';
+
+      await db.saveDailyCounter(
+        const DailyCounter(
+          businessId: 'biz_1',
+          serviceDate: date,
+          lastTokenNumber: 30,
+        ),
+      );
+      final offlineCustomer = QueueCustomer(
+        id: 'cus_offline',
+        businessId: 'biz_1',
+        serviceDate: date,
+        tokenNumber: 30,
+        tokenCode: 'T-030',
+        name: 'Offline Guest',
+        serviceNodeId: 'leaf_1',
+        status: QueueStatus.waiting,
+        registeredAt: ts,
+        updatedAt: ts,
+      );
+      await db.saveQueueCustomers([offlineCustomer]);
+
+      final onlineRemoteRow = SyncMappers.queueCustomerToRow(
+        QueueCustomer(
+          id: 'cus_online',
+          businessId: 'biz_1',
+          serviceDate: date,
+          tokenNumber: 30,
+          tokenCode: 'T-030',
+          name: 'Online Guest',
+          serviceNodeId: 'leaf_1',
+          status: QueueStatus.waiting,
+          registeredAt: ts,
+          updatedAt: ts,
+        ),
+        tenantId: readyConfig.tenantId!,
+        branchId: readyConfig.branchId!,
+      );
+
+      var queuePushAttempts = 0;
+      List<Map<String, dynamic>>? acceptedPushPayload;
+
+      final engine = SyncEngine(
+        db: db,
+        enableRealtime: false,
+        restClientBuilder: (cfg, token) => SupabaseRestClient(
+          supabaseUrl: cfg.supabaseUrl!,
+          anonKey: cfg.supabaseAnonKey!,
+          accessToken: token,
+          httpClient: MockClient((request) async {
+            if (request.method == 'POST' &&
+                request.url.path.endsWith('/queue_customers')) {
+              queuePushAttempts++;
+              if (queuePushAttempts == 1) {
+                return http.Response(
+                  jsonEncode({
+                    'message':
+                        'duplicate key value violates unique constraint (branch_id, service_date, token_number)',
+                  }),
+                  409,
+                );
+              }
+              final decoded = jsonDecode(request.body) as List;
+              acceptedPushPayload = decoded
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList();
+              return http.Response('', 201);
+            }
+            if (request.method == 'POST') {
+              return http.Response('', 201);
+            }
+            if (request.method == 'GET' &&
+                request.url.path.endsWith('/queue_customers')) {
+              return http.Response(jsonEncode([onlineRemoteRow]), 200);
+            }
+            if (request.method == 'GET' &&
+                request.url.path.endsWith('/daily_counters')) {
+              return http.Response(
+                jsonEncode([
+                  {
+                    'tenant_id': cfg.tenantId,
+                    'branch_id': cfg.branchId,
+                    'service_date': date,
+                    'last_token_number': 30,
+                  },
+                ]),
+                200,
+              );
+            }
+            return http.Response('[]', 200);
+          }),
+        ),
+      );
+
+      await engine.configure(readyConfig);
+      final status = await engine.syncNow();
+      expect(status.state, SyncState.synced);
+      expect(queuePushAttempts, 2);
+
+      // Pushed offline row was bumped from T-030 -> T-031 and logged
+      final pushedOffline =
+          acceptedPushPayload!.firstWhere((r) => r['id'] == 'cus_offline');
+      expect(pushedOffline['token_number'], 31);
+      expect(pushedOffline['token_code'], 'T-031');
+
+      final localAll = await db.getQueueCustomers();
+      final localOffline = localAll.firstWhere((c) => c.id == 'cus_offline');
+      final localOnline = localAll.firstWhere((c) => c.id == 'cus_online');
+      expect(localOnline.tokenCode, 'T-030');
+      expect(localOffline.tokenCode, 'T-031');
+      expect(
+        localOffline.actionLogs.any((l) => l.action == 'token_auto_bumped'),
+        isTrue,
+      );
+      expect(
+        (await db.getDailyCounter('biz_1', date))?.lastTokenNumber,
+        31,
+      );
+      await engine.dispose();
+    });
+
     test('cloudOnly fails closed when unreachable', () async {
       final db = InMemoryDatabase();
       final engine = SyncEngine(

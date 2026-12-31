@@ -389,6 +389,48 @@ class SyncEngine {
 
     final customers = await db.getQueueCustomers();
     if (customers.isNotEmpty) {
+      await _pushQueueCustomersWithAutoBump(
+        client,
+        tenantId: tenantId,
+        branchId: branchId,
+        deviceId: deviceId,
+      );
+    }
+
+    final logs = await db.getAttendanceLogs();
+    if (logs.isNotEmpty) {
+      await client.upsertRows(
+        'attendance_logs',
+        logs
+            .map((l) => SyncMappers.attendanceLogToRow(
+                  l,
+                  tenantId: tenantId,
+                  branchId: branchId,
+                  deviceId: deviceId,
+                ))
+            .toList(),
+        onConflict: 'id',
+      );
+    }
+  }
+
+  /// Pushes `daily_counters` and `queue_customers`. If Supabase rejects with
+  /// HTTP 409 because another device already claimed the same
+  /// `(branch_id, service_date, token_number)` while this device was offline,
+  /// pulls the authoritative remote state, auto-bumps colliding offline tokens
+  /// to the next free number (logging the change in `actionLogs`), updates the
+  /// counter, and retries cleanly.
+  Future<void> _pushQueueCustomersWithAutoBump(
+    SupabaseRestClient client, {
+    required String tenantId,
+    required String branchId,
+    required String? deviceId,
+  }) async {
+    const maxAttempts = 3;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      final customers = await db.getQueueCustomers();
+      if (customers.isEmpty) return;
+
       final seenDates = <String>{};
       for (final c in customers) {
         if (seenDates.add(c.serviceDate)) {
@@ -412,35 +454,126 @@ class SyncEngine {
         }
       }
 
-      await client.upsertRows(
-        'queue_customers',
-        customers
-            .map((c) => SyncMappers.queueCustomerToRow(
-                  c,
-                  tenantId: tenantId,
-                  branchId: branchId,
-                  deviceId: deviceId,
-                ))
-            .toList(),
-        onConflict: 'id',
-      );
+      try {
+        await client.upsertRows(
+          'queue_customers',
+          customers
+              .map((c) => SyncMappers.queueCustomerToRow(
+                    c,
+                    tenantId: tenantId,
+                    branchId: branchId,
+                    deviceId: deviceId,
+                  ))
+              .toList(),
+          onConflict: 'id',
+        );
+        return;
+      } on SyncException catch (e) {
+        if (e.statusCode != 409 || attempt == maxAttempts) {
+          rethrow;
+        }
+        final bumped = await _resolveTokenCollisions(
+          client,
+          tenantId: tenantId,
+          branchId: branchId,
+        );
+        if (bumped == 0) rethrow;
+      }
+    }
+  }
+
+  /// Resolves `(serviceDate, tokenNumber)` collisions against remote rows by
+  /// bumping colliding local offline tickets to the next available token number
+  /// and recording an audit entry in `actionLogs`.
+  Future<int> _resolveTokenCollisions(
+    SupabaseRestClient client, {
+    required String tenantId,
+    required String branchId,
+  }) async {
+    final remoteCounterRows = await client.fetchRows(
+      'daily_counters',
+      tenantId: tenantId,
+      branchId: branchId,
+    );
+    final remoteCustomerRows = await client.fetchRows(
+      'queue_customers',
+      tenantId: tenantId,
+      branchId: branchId,
+    );
+
+    final remoteCustomers =
+        remoteCustomerRows.map(SyncMappers.queueCustomerFromRow).toList();
+    final localCustomers = await db.getQueueCustomers();
+
+    // Map (serviceDate -> tokenNumber -> remoteId)
+    final remoteOwnerByToken = <String, Map<int, String>>{};
+    final maxTokenByDate = <String, int>{};
+
+    void noteMax(String date, int num) {
+      final current = maxTokenByDate[date] ?? 0;
+      if (num > current) maxTokenByDate[date] = num;
     }
 
-    final logs = await db.getAttendanceLogs();
-    if (logs.isNotEmpty) {
-      await client.upsertRows(
-        'attendance_logs',
-        logs
-            .map((l) => SyncMappers.attendanceLogToRow(
-                  l,
-                  tenantId: tenantId,
-                  branchId: branchId,
-                  deviceId: deviceId,
-                ))
-            .toList(),
-        onConflict: 'id',
+    for (final rc in remoteCustomers) {
+      remoteOwnerByToken.putIfAbsent(rc.serviceDate, () => {})[rc.tokenNumber] =
+          rc.id;
+      noteMax(rc.serviceDate, rc.tokenNumber);
+    }
+    for (final row in remoteCounterRows) {
+      final dc = SyncMappers.dailyCounterFromRow(row);
+      noteMax(dc.serviceDate, dc.lastTokenNumber);
+    }
+    for (final lc in localCustomers) {
+      noteMax(lc.serviceDate, lc.tokenNumber);
+    }
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final updatedCustomers = <QueueCustomer>[];
+    final bumpedDates = <String, String>{}; // serviceDate -> businessId
+
+    // Deterministic order: earliest registeredAt gets the lower bumped token.
+    final sortedLocal = List<QueueCustomer>.from(localCustomers)
+      ..sort((a, b) => a.registeredAt.compareTo(b.registeredAt));
+
+    for (final lc in sortedLocal) {
+      final claimedBy = remoteOwnerByToken[lc.serviceDate]?[lc.tokenNumber];
+      if (claimedBy != null && claimedBy != lc.id) {
+        final nextNum = (maxTokenByDate[lc.serviceDate] ?? 0) + 1;
+        maxTokenByDate[lc.serviceDate] = nextNum;
+        final nextCode = 'T-${nextNum.toString().padLeft(3, '0')}';
+        final logEntry = QueueActionLog(
+          action: 'token_auto_bumped',
+          timestamp: nowIso,
+          reason:
+              'Token auto-bumped from ${lc.tokenCode} to $nextCode after offline sync conflict (confirmed online).',
+        );
+        updatedCustomers.add(
+          lc.copyWith(
+            tokenNumber: nextNum,
+            tokenCode: nextCode,
+            actionLogs: [...lc.actionLogs, logEntry],
+            updatedAt: nowIso,
+          ),
+        );
+        bumpedDates[lc.serviceDate] = lc.businessId;
+      }
+    }
+
+    if (updatedCustomers.isEmpty) return 0;
+
+    await db.saveQueueCustomers(updatedCustomers);
+    for (final entry in bumpedDates.entries) {
+      final date = entry.key;
+      final bizId = entry.value;
+      await db.saveDailyCounter(
+        DailyCounter(
+          businessId: bizId,
+          serviceDate: date,
+          lastTokenNumber: maxTokenByDate[date] ?? 0,
+        ),
       );
     }
+    return updatedCustomers.length;
   }
 
   Future<void> _pullAll(SupabaseRestClient client) async {
