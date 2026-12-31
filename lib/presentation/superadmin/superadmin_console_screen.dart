@@ -138,6 +138,7 @@ class _SuperadminConsoleScreenState extends State<SuperadminConsoleScreen>
           );
           return;
         }
+        if (!mounted) return;
         final controller = AppScope.read(context);
         controller.syncEngine.setAccessToken(token);
         setState(() {

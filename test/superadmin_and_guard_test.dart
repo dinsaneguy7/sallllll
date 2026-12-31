@@ -115,7 +115,20 @@ void main() {
 
       // Simulate offline sync collision inserting a duplicate directly in DB
       await db.saveStaff(
-        s1.copyWith(id: 's2', name: 'Synced Bina', phone: '9800000002'),
+        Staff(
+          id: 's2',
+          businessId: s1.businessId,
+          name: 'Synced Bina',
+          phone: '9800000002',
+          staffCode: s1.staffCode,
+          passwordHash: s1.passwordHash,
+          passwordSalt: s1.passwordSalt,
+          providesAll: s1.providesAll,
+          attendanceStatus: s1.attendanceStatus,
+          isActive: true,
+          createdAt: s1.createdAt,
+          updatedAt: s1.updatedAt,
+        ),
       );
 
       expect(
